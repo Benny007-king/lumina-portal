@@ -37,6 +37,14 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.32.0", "2026-12-17", "stable",
+		[]string{
+			"Settings → Database: keep a full copy of Lumina's data (settings, stored credentials, topology, audit log, security events) on your own PostgreSQL, MySQL / MariaDB or Microsoft SQL Server — entered as server / port / database / user / password or as one connection URL",
+			"Test Connection signs in, creates a scratch table, writes, reads and deletes, and leaves nothing behind; encryption is off, encrypt, or encrypt and verify the certificate (with your own CA if needed)",
+			"A replacement machine pointed at the same database can take everything from it; when a database already holds Lumina data you choose which side wins, and a backup of the local data is kept before it is replaced",
+			"If the database stops answering, Lumina keeps working on its built-in store, shows a banner, and copies the waiting changes automatically when the database is back",
+		},
+		downloadsRepo + "/releases/tag/v1.32.0", "v1.32.0"},
 	{"1.31.1", "2026-10-03", "stable",
 		[]string{
 			"Simpler offline update: in Settings → Updates, drag the .lupdate file onto the drop zone (or click to choose it). The app verifies it and shows the version with \"Signature verified\"; one click on Update installs it in the background and the app reopens by itself",
