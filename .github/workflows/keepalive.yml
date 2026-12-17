@@ -1,0 +1,40 @@
+# Keeps the Supabase database (free plan) from being paused for inactivity.
+# Supabase pauses a project after ~7 days without database activity; the portal
+# then fails at startup with "tenant/user ... not found". Every two days this
+# wakes the Render instance (free plan sleeps when idle) and calls /healthz,
+# which runs a real query. A failed run means the portal or the database is
+# down — GitHub e-mails the repository owner.
+name: keep-alive
+
+on:
+  schedule:
+    - cron: "17 6 */2 * *"   # every other day, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: write   # to keep this schedule enabled (see the last step)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Wake the portal and touch the database
+        run: |
+          url="https://lumina-portal.onrender.com/healthz"
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o body.txt -w '%{http_code}' --max-time 90 "$url" || true)
+            echo "attempt $i: HTTP $code $(cat body.txt 2>/dev/null)"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 30   # a sleeping Render instance takes up to a minute to start
+          done
+          echo "::error::Portal or database is down — check Render logs and the Supabase project"
+          exit 1
+
+      # GitHub turns off scheduled workflows in a public repository after 60
+      # days without commits; re-enabling it through the API resets that.
+      - name: Keep this schedule enabled
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"

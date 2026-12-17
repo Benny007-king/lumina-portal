@@ -255,6 +255,7 @@ func main() {
 	}
 	http.HandleFunc("/releases", releasesPageHandler) // version history page
 	http.HandleFunc("/api/latest", latestHandler)     // newest release (app polls this)
+	http.HandleFunc("/healthz", healthHandler)          // liveness + DB touch (keep-alive workflow)
 	http.HandleFunc("/api/releases", releasesAPIHandler)
 	http.HandleFunc("/download/", downloadHandler)                // signed-in customers only
 	http.HandleFunc("/api/update/package", updatePackageHandler) // licensed engines only
