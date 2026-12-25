@@ -37,6 +37,12 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.35.1", "2026-12-25", "stable",
+		[]string{
+			"On a server (Docker) with its own key in LUMINA_MASTER_KEY or MASTER_KEY_FILE, the database backups next to the data are now protected with that key too",
+			"The Docker setup can read that key from a file outside the project folder",
+		},
+		downloadsRepo + "/releases/tag/v1.35.1", "v1.35.1"},
 	{"1.35.0", "2026-12-25", "stable",
 		[]string{
 			"On Windows, the key that opens the stored passwords is now protected by Windows. The passwords in a copied database file can no longer be read on another computer or by another Windows user. The rest of the data in the file (map, history, settings) is not encrypted. Existing databases, and the backups kept next to them, are protected at the first start",
