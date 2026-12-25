@@ -37,6 +37,18 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.34.0", "2026-12-25", "stable",
+		[]string{
+			"The directory (LDAP) password is now encrypted in the database, like the device credentials. An upgrade encrypts the one you already saved, on the engine and on the organization hub",
+			"Directory users who are in no known group are now read-only. To let someone scan and manage devices, add them to a group whose name contains NetOps or Lumina-Operator. Administrators and viewers are unchanged",
+			"Scans no longer offer passwords to a device they cannot identify. Choose its vendor with Set type on the map and the next scan uses that vendor's credential",
+			"Security AI compares each device with the fix for its own release line, so a patched FortiOS 7.2.8, PAN-OS 10.2.9-h1 or ESXi 7.0 U3 is no longer reported as vulnerable, and advisories that cannot be checked by version are marked as such",
+			"Servers, NAS boxes and hypervisors are recognized as servers, and a setting that is turned off (\"no ip http server\") is no longer reported as a weakness",
+			"Windows discovery works on Windows 11 24H2 and Windows Server 2025, reads long output in full and waits for slow commands",
+			"Interfaces of Linux servers are read correctly, and Docker or virtual machine networks inside a server are no longer scanned as if they were yours",
+			"If the license expires or is revoked, signed-in users keep working and see a notice",
+		},
+		downloadsRepo + "/releases/tag/v1.34.0", "v1.34.0"},
 	{"1.33.0", "2026-12-25", "stable",
 		[]string{
 			"Cancel now cancels: in the desktop app the confirmation dialogs (clear the map, clear the audit history, load data from a database, switch to production, install an update) carried on even when you pressed Cancel",
