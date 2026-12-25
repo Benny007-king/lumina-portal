@@ -84,6 +84,7 @@ const portalHTML = `<!DOCTYPE html>
     <div class="success-icon">✓</div>
     <h1 style="margin-bottom:4px;">Account Ready</h1>
     <div class="sub" id="org-label"></div>
+    <p class="hint" id="linked" role="status" style="display:none;color:#fbbf24;margin-bottom:14px"></p>
     <label>Your Production License Key</label>
     <div class="keybox">
       <div class="keyval" id="license"></div>
@@ -110,7 +111,13 @@ const portalHTML = `<!DOCTYPE html>
     document.getElementById('submit').textContent = m==='register' ? 'Create Account & Generate Key' : 'Sign In & Retrieve Key';
     document.getElementById('msg').innerHTML = '';
   }
-  function showErr(t){ document.getElementById('msg').innerHTML = '<div class="msg err">'+t+'</div>'; }
+  // textContent, never innerHTML: the text may come from the address bar.
+  function showErr(t){
+    var d = document.createElement('div');
+    d.className = 'msg err';
+    d.textContent = t;
+    document.getElementById('msg').replaceChildren(d);
+  }
 
   var oauthEnabled = { google:false, github:false };
   function oauth(p){
@@ -130,6 +137,13 @@ const portalHTML = `<!DOCTYPE html>
     var params = new URLSearchParams(window.location.search);
     var err = params.get('oauth_error');
     if(err){ showErr(err); history.replaceState({}, '', '/signup'); }
+    var linked = {google:'Google', github:'GitHub'}[params.get('linked')];
+    if(linked){
+      var n = document.getElementById('linked');
+      n.textContent = 'This account had a password. From now on sign in with ' + linked + '; the old password no longer works. If you did not create the account yourself, use "Revoke & Reissue Key" below.';
+      n.style.display = 'block';
+      history.replaceState({}, '', '/signup');
+    }
   })();
 
   // Already signed in? (cookie session) → show the key view straight away.

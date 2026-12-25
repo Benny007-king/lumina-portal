@@ -56,9 +56,9 @@ func landingHandler(w http.ResponseWriter, r *http.Request) {
 		"Posts":       blogPosts,
 		"Roadmap":     roadmap,
 		"CheckoutURL": envOr("PAYMENT_URL", "/signup?plan=pro"),
-		"DemoURL":     envOr("DEMO_DOWNLOAD_URL", "https://github.com/lumina-netos/releases/latest"),
-		"LinkedInURL": envOr("LINKEDIN_URL", "https://www.linkedin.com/company/lumina-netos"),
-		"YouTubeURL":  envOr("YOUTUBE_URL", "https://www.youtube.com/@lumina-netos"),
+		"DemoURL":     envOr("DEMO_DOWNLOAD_URL", "/docs"),
+		"LinkedInURL": os.Getenv("LINKEDIN_URL"), // shown only when set
+		"YouTubeURL":  os.Getenv("YOUTUBE_URL"),
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = landingTmpl.Execute(w, data)
@@ -217,8 +217,8 @@ footer{padding:48px 0;border-top:1px solid var(--brd);color:var(--mut);font-size
 
   <div class="side left"><span class="yr">2026</span><span class="ln"></span></div>
   <div class="side right">
-    <a href="{{.LinkedInURL}}" target="_blank" rel="noopener" aria-label="LinkedIn"><svg viewBox="0 0 24 24"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.42v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.55V9h3.57v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a>
-    <a href="{{.YouTubeURL}}" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M23 7.5a3 3 0 0 0-2.1-2.13C19.05 5 12 5 12 5s-7.05 0-8.9.37A3 3 0 0 0 1 7.5 31.3 31.3 0 0 0 .62 12 31.3 31.3 0 0 0 1 16.5a3 3 0 0 0 2.1 2.13C4.95 19 12 19 12 19s7.05 0 8.9-.37A3 3 0 0 0 23 16.5 31.3 31.3 0 0 0 23.38 12 31.3 31.3 0 0 0 23 7.5zM9.75 15.5v-7l6 3.5z"/></svg></a>
+    {{if .LinkedInURL}}<a href="{{.LinkedInURL}}" target="_blank" rel="noopener" aria-label="LinkedIn"><svg viewBox="0 0 24 24"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.34V9h3.42v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.07 2.07 0 1 1 0-4.14 2.07 2.07 0 0 1 0 4.14zM7.12 20.45H3.55V9h3.57v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg></a>{{end}}
+    {{if .YouTubeURL}}<a href="{{.YouTubeURL}}" target="_blank" rel="noopener" aria-label="YouTube"><svg viewBox="0 0 24 24"><path d="M23 7.5a3 3 0 0 0-2.1-2.13C19.05 5 12 5 12 5s-7.05 0-8.9.37A3 3 0 0 0 1 7.5 31.3 31.3 0 0 0 .62 12 31.3 31.3 0 0 0 1 16.5a3 3 0 0 0 2.1 2.13C4.95 19 12 19 12 19s7.05 0 8.9-.37A3 3 0 0 0 23 16.5 31.3 31.3 0 0 0 23.38 12 31.3 31.3 0 0 0 23 7.5zM9.75 15.5v-7l6 3.5z"/></svg></a>{{end}}
   </div>
 
   <div class="cine-foot">

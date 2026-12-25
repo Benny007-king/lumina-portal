@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -22,6 +23,8 @@ import (
    ======================================================================
 */
 
+// cors opens an endpoint to pages of other sites. Only for the public read-only
+// ones (public key, revocation list, releases) — never for accounts.
 func cors(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
@@ -73,10 +76,7 @@ func clearSession(w http.ResponseWriter, r *http.Request) {
 // meHandler returns the logged-in user (from the cookie) so the page can show the
 // signed-in state + license/download without re-entering credentials.
 func meHandler(w http.ResponseWriter, r *http.Request) {
-	cors(w)
-	if r.Method == http.MethodOptions {
-		return
-	}
+	w.Header().Set("Cache-Control", "no-store")
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		writeJSON(w, 401, map[string]string{"error": "not signed in"})
@@ -87,12 +87,13 @@ func meHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 401, map[string]string{"error": "session expired"})
 		return
 	}
+	renewLicense(u)
 	writeJSON(w, 200, map[string]string{"org": u.OrgName, "email": u.Email, "licenseKey": u.LicenseToken})
 }
 
 func logoutHandler(w http.ResponseWriter, r *http.Request) {
-	cors(w)
-	if r.Method == http.MethodOptions {
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]string{"error": "use POST"})
 		return
 	}
 	clearSession(w, r)
@@ -118,10 +119,6 @@ func revokedHandler(w http.ResponseWriter, r *http.Request) {
 // revokeKeyHandler revokes the signed-in user's CURRENT license key and issues a
 // fresh one — so a leaked key can be killed without re-keying the whole org.
 func revokeKeyHandler(w http.ResponseWriter, r *http.Request) {
-	cors(w)
-	if r.Method == http.MethodOptions {
-		return
-	}
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]string{"error": "use POST"})
 		return
@@ -146,20 +143,27 @@ func revokeKeyHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func registerHandler(w http.ResponseWriter, r *http.Request) {
-	cors(w)
-	if r.Method == http.MethodOptions {
+	var req struct{ Email, Password, Org string }
+	if !readJSON(w, r, &req) {
 		return
 	}
-	var req struct{ Email, Password, Org string }
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "invalid request"})
+	ip := clientIP(r)
+	if signups.over(ip, maxSignupsPerIP) {
+		writeJSON(w, 429, map[string]string{"error": "too many new accounts from your network; try again in an hour"})
 		return
 	}
 	u, err := createUser(req.Email, req.Password, req.Org)
-	if err != nil {
-		writeJSON(w, 400, map[string]string{"error": err.Error()})
+	var bad userError
+	if errors.As(err, &bad) {
+		writeJSON(w, 400, map[string]string{"error": bad.Error()})
 		return
 	}
+	if err != nil {
+		log.Printf("register failed: %v", err)
+		writeJSON(w, 500, map[string]string{"error": "the account could not be created; please try again"})
+		return
+	}
+	signups.add(ip)
 	log.Printf("registered org=%q email=%q", u.OrgName, u.Email)
 	if err := setSession(w, r, u.Email); err != nil {
 		log.Printf("session creation failed after register email=%q: %v", u.Email, err)
@@ -170,20 +174,30 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func loginHandler(w http.ResponseWriter, r *http.Request) {
-	cors(w)
-	if r.Method == http.MethodOptions {
+	var req struct{ Email, Password string }
+	if !readJSON(w, r, &req) {
 		return
 	}
-	var req struct{ Email, Password string }
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "invalid request"})
+	ipKey, mailKey := clientIP(r), "mail:"+strings.ToLower(strings.TrimSpace(req.Email))
+	if loginFailures.over(ipKey, maxFailuresPerIP) || loginFailures.over(mailKey, maxFailuresPerEmail) {
+		writeJSON(w, 429, map[string]string{"error": "too many failed sign-ins; try again in 15 minutes"})
 		return
 	}
 	u, err := authUser(req.Email, req.Password)
-	if err != nil {
-		writeJSON(w, 401, map[string]string{"error": err.Error()})
+	var bad userError
+	if errors.As(err, &bad) {
+		loginFailures.add(ipKey)
+		loginFailures.add(mailKey)
+		writeJSON(w, 401, map[string]string{"error": bad.Error()})
 		return
 	}
+	if err != nil {
+		log.Printf("login failed: %v", err)
+		writeJSON(w, 500, map[string]string{"error": "sign-in failed; please try again"})
+		return
+	}
+	loginFailures.forget(mailKey)
+	renewLicense(u)
 	if err := setSession(w, r, u.Email); err != nil {
 		log.Printf("session creation failed after login email=%q: %v", u.Email, err)
 		writeJSON(w, 500, map[string]string{"error": "sign-in failed; please try again"})
@@ -245,6 +259,8 @@ func main() {
 		for range t.C {
 			sweepSessions()
 			sweepOAuth()
+			loginFailures.sweep()
+			signups.sweep()
 		}
 	}()
 
@@ -284,7 +300,14 @@ func main() {
 		addr = "0.0.0.0:" + p
 	}
 	log.Printf("Lumina licensing portal listening on http://%s", addr)
-	if err := http.ListenAndServe(addr, nil); err != nil {
+	srv := &http.Server{
+		Addr: addr, Handler: guard(http.DefaultServeMux),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      2 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("portal server failed: %v", err)
 	}
 }

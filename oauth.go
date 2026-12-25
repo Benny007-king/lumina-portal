@@ -134,7 +134,6 @@ const stateCookie = "lumina_oauth_state"
 // --- handlers ---
 
 func oauthConfigHandler(w http.ResponseWriter, r *http.Request) {
-	cors(w)
 	writeJSON(w, 200, map[string]bool{
 		"google": googleProvider().configured(),
 		"github": githubProvider().configured(),
@@ -202,9 +201,10 @@ func callbackOAuth(p oauthProvider) http.HandlerFunc {
 			return
 		}
 
-		user, err := findOrCreateOAuthUser(email, "")
+		user, tookOver, err := findOrCreateOAuthUser(email, "")
 		if err != nil {
-			http.Redirect(w, r, "/signup?oauth_error="+url.QueryEscape(err.Error()), http.StatusFound)
+			log.Printf("oauth sign-in failed: %v", err)
+			http.Redirect(w, r, "/signup?oauth_error="+url.QueryEscape("sign-in failed; please try again"), http.StatusFound)
 			return
 		}
 		// Sign in right here, in the browser that started (and proved, via the
@@ -213,6 +213,10 @@ func callbackOAuth(p oauthProvider) http.HandlerFunc {
 		if err := setSession(w, r, user.Email); err != nil {
 			log.Printf("session creation failed after oauth email=%q: %v", user.Email, err)
 			http.Redirect(w, r, "/signup?oauth_error="+url.QueryEscape("sign-in failed; please try again"), http.StatusFound)
+			return
+		}
+		if tookOver {
+			http.Redirect(w, r, "/signup?linked="+p.name, http.StatusFound)
 			return
 		}
 		http.Redirect(w, r, "/signup", http.StatusFound)
@@ -246,7 +250,7 @@ func (p oauthProvider) exchangeCode(code string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != 200 {
 		return "", fmt.Errorf("provider status %d", resp.StatusCode)
 	}

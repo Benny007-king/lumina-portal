@@ -37,6 +37,20 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.33.0", "2026-12-25", "stable",
+		[]string{
+			"Cancel now cancels: in the desktop app the confirmation dialogs (clear the map, clear the audit history, load data from a database, switch to production, install an update) carried on even when you pressed Cancel",
+			"Your data is safer: the engine keeps a backup before every upgrade, never writes settings back after a failed read, and restores its own data if a restore from the external database turns out unusable",
+			"If the engine cannot start (its port is taken, the data file is damaged) the app says so in a window instead of staying blank, and it restarts an engine that crashed",
+			"Two-factor sign-in cannot be skipped: an unreadable enrollment refuses the sign-in, and one directory account has one enrollment however its name is typed. A lost phone can be recovered with a reset file on the engine's computer",
+			"Directory sign-in: roles follow the group's own name only, an ambiguous account name is refused, and Test really signs in and reads the Base DN. LDAP can be turned off again from Settings",
+			"Organization sync no longer loses changes: every engine sends its own full map, removed devices disappear for everyone, and settings changed offline are sent when the hub answers. Update the hub first, then the members",
+			"Settings → License: see who the engine is licensed to and until when, and replace the key",
+			"Scans no longer hang on a silent SSH device, no longer delete devices of a network that simply did not answer, and keep the type you set by hand",
+			"The map zooms at the cursor, has a \"show the whole map\" button, and the simulated SSH and Remote Desktop windows are gone — the real ones open",
+			"Screens say when something could not be loaded instead of showing \"no findings\" or \"no assets\"",
+		},
+		downloadsRepo + "/releases/tag/v1.33.0", "v1.33.0"},
 	{"1.32.0", "2026-12-17", "stable",
 		[]string{
 			"Settings → Database: keep a full copy of Lumina's data (settings, stored credentials, topology, audit log, security events) on your own PostgreSQL, MySQL / MariaDB or Microsoft SQL Server — entered as server / port / database / user / password or as one connection URL",
@@ -193,7 +207,7 @@ var releases = []Release{
 	{"1.20.0", "2026-07-04", "stable",
 		[]string{
 			"Organization settings sync (LDAP + MFA) can now be gated by a shared admin token: set the same LUMINA_ORG_ADMIN_TOKEN on the hub and every member and only holders of that token can push or pull the org's directory config and MFA enrollments",
-			"This stops a member who only has the product licence key from rewriting org-wide LDAP or planting an MFA enrollment. The asset map still syncs on the licence alone; leaving the token unset keeps the previous behaviour (with a startup warning)",
+			"This stops a member who only has the product license key from rewriting org-wide LDAP or planting an MFA enrollment. The asset map still syncs on the license alone; leaving the token unset keeps the previous behaviour (with a startup warning)",
 		},
 		downloadsRepo + "/releases", "v1.20.0"},
 	{"1.19.0", "2026-07-04", "stable",
@@ -242,7 +256,7 @@ var releases = []Release{
 		downloadsRepo + "/releases", "v1.15.0"},
 	{"1.14.0", "2026-06-28", "stable",
 		[]string{
-			"Security: org sync now pins the hub's TLS certificate on first contact (trust-on-first-use) instead of trusting any certificate — an on-path attacker can no longer intercept the licence token used to authenticate sync",
+			"Security: org sync now pins the hub's TLS certificate on first contact (trust-on-first-use) instead of trusting any certificate — an on-path attacker can no longer intercept the license token used to authenticate sync",
 			"Security: the credential master key can now be sealed with an external protector (LUMINA_MASTER_KEY or MASTER_KEY_FILE) so a stolen lumina.db no longer reveals stored credentials; without it the key stays in the DB (with a warning) for backward compatibility",
 			"Re-saving the org hub URL re-pins the certificate — the escape hatch after a legitimate hub cert rotation",
 		},

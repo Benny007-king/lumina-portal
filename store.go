@@ -10,7 +10,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -150,6 +152,12 @@ func initStore(sqlitePath string) error {
 	}
 	for _, stmt := range schemaStmts() {
 		if _, err = conn.Exec(stmt); err != nil {
+			return fmt.Errorf("schema (%s): %w", dbDialect, err)
+		}
+	}
+	// 1.33.0: whether the email was proved by an identity provider.
+	if _, err = conn.Exec(`SELECT email_verified FROM users WHERE 1=0`); err != nil {
+		if _, err = conn.Exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return fmt.Errorf("schema (%s): %w", dbDialect, err)
 		}
 	}
@@ -303,22 +311,66 @@ func mintLicense(org, email, plan string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(body) + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
+// renewBefore is how long before expiry an account's key is replaced by a new one.
+const renewBefore = 30 * 24 * time.Hour
+
+// renewLicense gives an account whose key expires soon (or has expired) a new
+// one for another year. The old key is NOT revoked: installs keep working until
+// it expires, so there is time to paste the new one. Best effort — on failure
+// the account keeps showing its current key.
+func renewLicense(u *User) {
+	p := licenseOf(u.LicenseToken)
+	if p == nil || p.Exp == 0 || time.Until(time.Unix(p.Exp, 0)) > renewBefore {
+		return
+	}
+	plan := p.Plan
+	if plan == "" {
+		plan = "pro"
+	}
+	tok, err := mintLicense(u.OrgName, u.Email, plan)
+	if err != nil {
+		log.Printf("license renewal failed: %v", err)
+		return
+	}
+	// Only over the key we looked at: two pages open at once must not each
+	// store a different new key.
+	res, err := pdb.Exec(rb(`UPDATE users SET license_token = ? WHERE email = ? AND license_token = ?`), tok, u.Email, u.LicenseToken)
+	if err != nil {
+		log.Printf("license renewal failed: %v", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		u.LicenseToken = tok
+		return
+	}
+	var cur string
+	if pdb.QueryRow(rb(`SELECT license_token FROM users WHERE email = ?`), u.Email).Scan(&cur) == nil {
+		u.LicenseToken = cur
+	}
+}
+
 // jtiOf extracts the token's unique id (jti) from its signed payload — the id an
 // engine denylists to revoke it. Returns "" if the token can't be parsed.
 func jtiOf(token string) string {
-	parts := strings.SplitN(strings.TrimSpace(token), ".", 2)
-	if len(parts) < 1 {
-		return ""
+	if p := licenseOf(token); p != nil {
+		return p.JTI
 	}
-	body, err := base64.RawURLEncoding.DecodeString(parts[0])
+	return ""
+}
+
+// licenseOf decodes a stored token's payload (nil if it can't be parsed). It
+// does not check the signature: only for tokens from our own database.
+func licenseOf(token string) *LicensePayload {
+	head, _, _ := strings.Cut(strings.TrimSpace(token), ".")
+	body, err := base64.RawURLEncoding.DecodeString(head)
 	if err != nil {
-		return ""
+		return nil
 	}
 	var p LicensePayload
 	if json.Unmarshal(body, &p) != nil {
-		return ""
+		return nil
 	}
-	return p.JTI
+	return &p
 }
 
 // revokedJTIs returns every revoked token id — hubs poll this to reject leaked
@@ -422,14 +474,28 @@ type User struct {
 	LicenseToken string
 }
 
+// userError is a message meant for the person at the form; any other error is
+// ours and is only logged.
+type userError string
+
+func (e userError) Error() string { return string(e) }
+
+var emailRe = regexp.MustCompile(`^[^\s@<>"&,;:()\\]+@[^\s@<>"&,;:()\\']+\.[^\s@<>"&,;:()\\'.]+$`)
+
 func createUser(email, password, org string) (*User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	org = strings.TrimSpace(org)
 	if email == "" || password == "" || org == "" {
-		return nil, fmt.Errorf("email, password and organization are required")
+		return nil, userError("email, password and organization are required")
+	}
+	if len(email) > 254 || !emailRe.MatchString(email) {
+		return nil, userError("enter a valid email address")
+	}
+	if len(org) > 120 {
+		return nil, userError("the organization name is too long")
 	}
 	if len(password) < 8 {
-		return nil, fmt.Errorf("password must be at least 8 characters")
+		return nil, userError("password must be at least 8 characters")
 	}
 
 	var exists int
@@ -437,7 +503,7 @@ func createUser(email, password, org string) (*User, error) {
 		return nil, fmt.Errorf("could not check for an existing account: %w", err)
 	}
 	if exists > 0 {
-		return nil, fmt.Errorf("an account with this email already exists")
+		return nil, userError("an account with this email already exists")
 	}
 
 	ph, err := hashPassword(password)
@@ -457,41 +523,67 @@ func createUser(email, password, org string) (*User, error) {
 
 // findOrCreateOAuthUser logs in (or provisions) a user authenticated via an
 // external identity provider. OAuth users get a random unusable password hash.
-func findOrCreateOAuthUser(email, org string) (*User, error) {
+//
+// Registering with a password does not prove who owns the address, so an account
+// may have been created in advance by someone else. The first identity-provider
+// sign-in is that proof: it takes the account over — the old password stops
+// working and every open session ends (tookOver). The license key is kept,
+// because the owner's own installs may use it; the page suggests replacing it.
+func findOrCreateOAuthUser(email, org string) (u *User, tookOver bool, err error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	if email == "" {
-		return nil, fmt.Errorf("identity provider did not return an email")
+		return nil, false, fmt.Errorf("identity provider did not return an email")
+	}
+	rnd := make([]byte, 24)
+	if _, err = rand.Read(rnd); err != nil {
+		return nil, false, err
 	}
 
 	var existingOrg, token string
-	err := pdb.QueryRow(rb(`SELECT org_name, license_token FROM users WHERE email = ?`), email).
-		Scan(&existingOrg, &token)
-	if err == nil {
-		return &User{Email: email, OrgName: existingOrg, LicenseToken: token}, nil
-	} else if err != sql.ErrNoRows {
-		return nil, err
+	var verified int
+	err = pdb.QueryRow(rb(`SELECT org_name, license_token, email_verified FROM users WHERE email = ?`), email).
+		Scan(&existingOrg, &token, &verified)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, false, err
+	}
+	if err == nil && verified != 0 {
+		return &User{Email: email, OrgName: existingOrg, LicenseToken: token}, false, nil
+	}
+	exists := err == nil
+	ph, err := hashPassword("oauth:" + base64.StdEncoding.EncodeToString(rnd))
+	if err != nil {
+		return nil, false, err
+	}
+	if exists {
+		tx, err := pdb.Begin()
+		if err != nil {
+			return nil, false, err
+		}
+		defer tx.Rollback()
+		if _, err = tx.Exec(rb(`UPDATE users SET pass_hash = ?, email_verified = 1 WHERE email = ?`), ph, email); err != nil {
+			return nil, false, err
+		}
+		if _, err = tx.Exec(rb(`DELETE FROM sessions WHERE email = ?`), email); err != nil {
+			return nil, false, err
+		}
+		if err = tx.Commit(); err != nil {
+			return nil, false, err
+		}
+		return &User{Email: email, OrgName: existingOrg, LicenseToken: token}, true, nil
 	}
 
 	if org == "" {
 		org = orgFromEmail(email)
 	}
-	rnd := make([]byte, 24)
-	if _, e := rand.Read(rnd); e != nil {
-		return nil, e
-	}
-	ph, err := hashPassword("oauth:" + base64.StdEncoding.EncodeToString(rnd))
-	if err != nil {
-		return nil, err
-	}
 	token, err = mintLicense(org, email, "pro")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if _, err = pdb.Exec(rb(`INSERT INTO users (email, pass_hash, org_name, license_token, created)
-        VALUES (?, ?, ?, ?, ?)`), email, ph, org, token, time.Now().Format(time.RFC3339)); err != nil {
-		return nil, err
+	if _, err = pdb.Exec(rb(`INSERT INTO users (email, pass_hash, org_name, license_token, created, email_verified)
+        VALUES (?, ?, ?, ?, ?, 1)`), email, ph, org, token, time.Now().Format(time.RFC3339)); err != nil {
+		return nil, false, err
 	}
-	return &User{Email: email, OrgName: org, LicenseToken: token}, nil
+	return &User{Email: email, OrgName: org, LicenseToken: token}, false, nil
 }
 
 // orgFromEmail derives a reasonable organization name from an email domain.
@@ -517,12 +609,12 @@ func authUser(email, password string) (*User, error) {
 	err := pdb.QueryRow(rb(`SELECT pass_hash, org_name, license_token FROM users WHERE email = ?`), email).
 		Scan(&ph, &org, &token)
 	if err == sql.ErrNoRows {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, userError("invalid email or password")
 	} else if err != nil {
 		return nil, err
 	}
 	if !verifyPassword(password, ph) {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, userError("invalid email or password")
 	}
 	return &User{Email: email, OrgName: org, LicenseToken: token}, nil
 }

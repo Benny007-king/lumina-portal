@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"testing"
@@ -20,4 +21,15 @@ func TestJTIOf(t *testing.T) {
 	if jtiOf("") != "" {
 		t.Error("empty token should yield empty jti")
 	}
+}
+
+// signForTest signs any payload with the portal key.
+func signForTest(t *testing.T, p LicensePayload) string {
+	t.Helper()
+	body, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.RawURLEncoding
+	return enc.EncodeToString(body) + "." + enc.EncodeToString(ed25519.Sign(signingPriv, body))
 }
