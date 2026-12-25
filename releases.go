@@ -37,6 +37,14 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.35.0", "2026-12-25", "stable",
+		[]string{
+			"On Windows, the key that opens the stored passwords is now protected by Windows. The passwords in a copied database file can no longer be read on another computer or by another Windows user. The rest of the data in the file (map, history, settings) is not encrypted. Existing databases, and the backups kept next to them, are protected at the first start",
+			"New: Settings, Recovery Key. Save this key in a password manager. You need it to open the stored passwords on another computer, or after an administrator resets your Windows password",
+			"If Lumina NetOS is started with a database from another computer, it asks for the recovery key instead of refusing to start. Without the key you can continue with everything except the stored passwords and two-factor enrollments",
+			"A data folder whose path contains the character # is now opened correctly",
+		},
+		downloadsRepo + "/releases/tag/v1.35.0", "v1.35.0"},
 	{"1.34.0", "2026-12-25", "stable",
 		[]string{
 			"The directory (LDAP) password is now encrypted in the database, like the device credentials. An upgrade encrypts the one you already saved, on the engine and on the organization hub",
