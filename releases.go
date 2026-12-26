@@ -37,6 +37,17 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.39.0", "2026-12-26", "stable",
+		[]string{
+			"New: Re-scan on a device's card checks only that device, for example after you add its password. The rest of the map stays as it is",
+			"New: scheduled scans, from every hour to every week, set in the scan window. A server scans also when nobody is signed in. The desktop app scans while it is open, catches up on one missed scan, and only on the network where you set the schedule",
+			"New: Settings > Security > Notifications sends a message to Slack, Microsoft Teams, Discord or another address when a scan finds new critical problems, new devices, or devices that stopped answering. It is off until you turn it on, and sends only numbers unless you allow names and addresses",
+			"New: Lumina remembers the SSH key of every device. If a device suddenly shows another key, no password is sent to it, you get a critical finding, and you decide on its card whether to trust the new key",
+			"New: joining an organization takes one code. The hub creates it in Settings > Database & sync, the other computer pastes it there. It also works for computers with a different license account of the same organization, and the hub can take a computer's access back",
+			"A device whose sign-in fails keeps the details and networks that were read before, so the map no longer loses the lines behind it",
+			"The scan engine is now tested automatically on a complete made-up network before every release",
+		},
+		downloadsRepo + "/releases/tag/v1.39.0", "v1.39.0"},
 	{"1.38.0", "2026-12-26", "stable",
 		[]string{
 			"New: the map is a 3D star field. Every network is a cluster of glowing devices in its own color, the main gateway is the bright star, and each line shows the real way a device reaches its gateway. The small stars around a device are its open ports and extra addresses. Drag to turn it, scroll to come closer; the button 2D brings the flat map back",

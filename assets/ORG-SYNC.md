@@ -30,13 +30,23 @@ store too, so the appliance's view is part of the shared map.
 Storage on the hub is local SQLite by default (data stays on-prem); an org may
 opt into a cloud Postgres/Supabase backend instead — its choice.
 
-## Authentication — the license token IS the credential
+## Authentication
 
 Every member activates with an **Ed25519-signed license** that carries the org.
 On every sync call the client presents that token; the hub verifies the
 signature **offline** (the same public key it activated with) and trusts the
-`org` claim. No extra secret to provision, and a token signed by an unknown key
-is rejected (`TestOrgSyncRoundTrip`).
+`org` claim. A token signed by an unknown key is rejected.
+
+The organization name alone proves nothing, because anyone can register any name.
+The computer must also have one of these:
+
+- a license of the same portal account as the hub,
+- a **join code** (recommended, since 1.39.0): the hub creates it in Settings →
+  Database & sync, the computer pastes it. The code holds the hub's address, the
+  fingerprint of its certificate and a secret, and is valid for 24 hours. The
+  computer gets its own token; the hub keeps only the hash and can take it back,
+- the hub's `LUMINA_ORG_ADMIN_TOKEN`. When it is set on the hub, settings are
+  shared only with computers that have it or joined with a code.
 
 ## Data model (hub)
 
@@ -55,7 +65,10 @@ All tables are partitioned by `org` for multi-tenant safety:
 | `GET  /api/org/pull`         | `X-License-Token` | Client downloads the merged map.   |
 | `POST /api/org/settings/push`| license token   | Client uploads LDAP/idle/MFA.        |
 | `GET  /api/org/settings/pull`| `X-License-Token` | Client downloads + applies settings.|
+| `POST /api/org/join`         | join code + license | Gives the computer its own token.|
 | `POST /api/settings/org-sync`| session         | Set this engine's hub URL.           |
+| `/api/settings/org-invite`   | session (hub)   | Create a code, list, take back.      |
+| `POST /api/settings/org-join`| session         | Join with a code.                    |
 
 ## Sync flow
 
@@ -67,7 +80,7 @@ All tables are partitioned by `org` for multi-tenant safety:
   timeout, or enrolling MFA pushes the new value up; clients pull on an interval
   (30 s) + on boot and **apply** it. Org-wide MFA means a user's TOTP secret is
   identical on every instance — the permanent fix for "OTP works in the browser
-  but not the app".
+  but not the app". "Work locally" (core/localaccess.go) is never synced.
 
 ## Conflict policy
 
