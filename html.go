@@ -24,7 +24,7 @@ const portalHTML = `<!DOCTYPE html>
   .btn { width:100%; margin-top:20px; padding:12px; border:none; border-radius:10px; background:linear-gradient(135deg,#4f46e5,#7c3aed); color:white; font-weight:700; font-size:14px; cursor:pointer; box-shadow:0 8px 20px rgba(79,70,229,.35); transition:.15s; }
   .btn:hover { filter:brightness(1.1); }
   .btn:disabled { opacity:.6; cursor:not-allowed; }
-  .oauth { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+  .oauth { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-top:16px; }
   .oauth button { padding:11px 12px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:9px; transition:.15s; border:1px solid transparent; }
   .oauth button svg { width:18px; height:18px; }
   .btn-google { background:#ffffff; color:#1f1f1f; border-color:#dadce0 !important; }
@@ -65,6 +65,7 @@ const portalHTML = `<!DOCTYPE html>
 
     <button class="btn" id="submit" onclick="submitAuth()">Create Account & Generate Key</button>
 
+    <div id="oauth" style="display:none">
     <div class="divider">or continue with</div>
     <div class="oauth">
       <button class="btn-google" id="btn-google" onclick="oauth('google')">
@@ -75,6 +76,7 @@ const portalHTML = `<!DOCTYPE html>
         <svg viewBox="0 0 16 16" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
         GitHub
       </button>
+    </div>
     </div>
 
     <div id="msg"></div>
@@ -96,6 +98,12 @@ const portalHTML = `<!DOCTYPE html>
     </p>
     <a class="btn" href="%%DOWNLOAD_URL%%" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;background:linear-gradient(120deg,#6366f1,#06b6d4);margin-bottom:10px;">⬇ Download Lumina NetOS</a>
     <a href="/download/offline" style="display:block;text-align:center;font-size:12px;color:#94a3b8;margin:-2px 0 12px;">Offline update package (.lupdate) — for machines without internet</a>
+    <div id="plan" style="display:none;border-top:1px solid #1e293b;margin-top:18px;padding-top:4px">
+      <label>Subscription</label>
+      <p id="plan-text" role="status" style="font-size:13px;line-height:1.5"></p>
+      <button class="btn" id="plan-btn" style="margin-top:12px"></button>
+      <p id="plan-err" role="alert" style="color:#fb7185;font-size:12px;line-height:1.5;margin-top:8px"></p>
+    </div>
     <button class="btn" onclick="revokeKey()" style="background:#7f1d1d;margin-bottom:10px;">Revoke &amp; Reissue Key</button>
     <button class="btn" onclick="signOut()" style="background:#1e293b;">Sign out</button>
   </div>
@@ -119,17 +127,14 @@ const portalHTML = `<!DOCTYPE html>
     document.getElementById('msg').replaceChildren(d);
   }
 
-  var oauthEnabled = { google:false, github:false };
   function oauth(p){
-    if(oauthEnabled[p]){ window.location.href = '/auth/' + p; }
-    else { showErr(p.charAt(0).toUpperCase()+p.slice(1)+' sign-in is not configured on this server yet. Use email & password, or set the provider client ID/secret.'); }
+    window.location.href = '/auth/' + p;
   }
 
-  // Discover which OAuth providers are live.
+  // Show the sign-in providers that are set up on this server.
   fetch('/api/oauth-config').then(function(r){return r.json();}).then(function(d){
-    oauthEnabled = d;
-    if(!d.google) document.getElementById('btn-google').style.opacity = '.6';
-    if(!d.github) document.getElementById('btn-github').style.opacity = '.6';
+    ['google','github'].forEach(function(p){ if(!d[p]) document.getElementById('btn-' + p).remove(); });
+    if(d.google || d.github) document.getElementById('oauth').style.display = 'block';
   }).catch(function(){});
 
   // Handle return from an OAuth round-trip.
@@ -152,9 +157,53 @@ const portalHTML = `<!DOCTYPE html>
     document.getElementById('org-label').textContent = d.org + ' · ' + d.email;
     document.getElementById('auth-view').style.display='none';
     document.getElementById('key-view').style.display='block';
+    showPlan(d.billing || {});
+  }
+
+  // The subscription. Paying, invoices and cancelling happen on Stripe's own pages.
+  var planText = {
+    active: 'Pro plan: active.', trialing: 'Pro plan: trial period.',
+    past_due: 'Pro plan: the last payment did not go through. Please check your card.',
+    canceled: 'Your Pro subscription has ended.', unpaid: 'Your Pro subscription is not paid.'
+  };
+  function showPlan(b){
+    var box = document.getElementById('plan'), btn = document.getElementById('plan-btn');
+    box.style.display = b.enabled ? 'block' : 'none';
+    document.getElementById('plan-text').textContent = planText[b.status] || 'No paid subscription.';
+    btn.style.display = '';
+    btn.textContent = b.paying ? 'Manage billing' : 'Subscribe to Pro';
+    btn.onclick = function(){ openBilling(b.paying ? 'portal' : 'checkout'); };
+  }
+  async function openBilling(what){
+    var btn = document.getElementById('plan-btn'), err = document.getElementById('plan-err');
+    btn.disabled = true; err.textContent = '';
+    try {
+      var res = await fetch('/api/billing/' + what, {method:'POST'});
+      var d = await res.json();
+      if(res.ok && d.url){ window.location.href = d.url; return; }
+      err.textContent = d.error ? 'Not opened: ' + d.error + '.' : 'The payment page could not be opened.';
+    } catch(e){ err.textContent = 'Cannot reach the licensing server.'; }
+    btn.disabled = false;
+  }
+  // Back from the payment page: Stripe tells this server a moment later.
+  async function awaitPayment(){
+    var t = document.getElementById('plan-text');
+    document.getElementById('plan-btn').style.display = 'none'; // no second payment while the first is on its way
+    t.textContent = 'Thank you. Waiting for Stripe to confirm the payment…';
+    for(var i = 0; i < 15; i++){
+      await new Promise(function(r){ setTimeout(r, 2000); });
+      var d = await fetch('/api/me').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
+      if(d && d.billing && d.billing.paying){ showPlan(d.billing); return; }
+    }
+    t.textContent = 'Stripe has not confirmed the payment yet. Reload this page in a few minutes before you pay again.';
   }
   fetch('/api/me').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-    if(d && d.licenseKey){ showKey(d); }
+    if(!d || !d.licenseKey) return;
+    showKey(d);
+    if(new URLSearchParams(window.location.search).get('paid')){
+      history.replaceState({}, '', '/signup');
+      if(!d.billing.paying) awaitPayment();
+    }
   }).catch(function(){});
 
   function signOut(){
@@ -191,10 +240,7 @@ const portalHTML = `<!DOCTYPE html>
       var res = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       var data = await res.json();
       if(!res.ok){ showErr(data.error || 'Something went wrong.'); btn.disabled=false; return; }
-      document.getElementById('license').textContent = data.licenseKey;
-      document.getElementById('org-label').textContent = data.org + ' · ' + data.email;
-      document.getElementById('auth-view').style.display='none';
-      document.getElementById('key-view').style.display='block';
+      showKey(data);
     } catch(e){ showErr('Cannot reach the licensing server.'); }
     btn.disabled = false;
   }

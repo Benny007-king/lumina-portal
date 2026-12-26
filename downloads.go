@@ -157,8 +157,8 @@ func assetAPIURL(token, version, name string) (string, error) {
 }
 
 // verifyCustomerLicense accepts a license token this portal signed that has
-// not expired and was not revoked. (Paid-plan checks go here once billing is
-// wired: today every registered account gets a license.)
+// not expired and was not revoked. (Every registered account gets a license;
+// whether it pays is in the payments table, see billing.go.)
 func verifyCustomerLicense(token string) (*LicensePayload, error) {
 	parts := strings.Split(strings.TrimSpace(token), ".")
 	if len(parts) != 2 {

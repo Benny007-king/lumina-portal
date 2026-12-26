@@ -23,5 +23,14 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false          # set in the Render dashboard = your Supabase URI
+      # Optional: sign-in with Google and GitHub, and payments with Stripe. Each part
+      # switches on when all its keys are set (dashboard only, never here).
+      - {key: GOOGLE_CLIENT_ID, sync: false}
+      - {key: GOOGLE_CLIENT_SECRET, sync: false}
+      - {key: GITHUB_CLIENT_ID, sync: false}
+      - {key: GITHUB_CLIENT_SECRET, sync: false}
+      - {key: STRIPE_SECRET_KEY, sync: false}
+      - {key: STRIPE_PRICE_ID, sync: false}
+      - {key: STRIPE_WEBHOOK_SECRET, sync: false}
       - key: DATA_DIR
         value: /tmp          # unused with Postgres; keeps any incidental path writable

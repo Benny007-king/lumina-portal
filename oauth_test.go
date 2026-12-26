@@ -1,8 +1,11 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -104,4 +107,72 @@ func TestSweepOAuthDropsExpiredOnly(t *testing.T) {
 		t.Fatalf("sweep wrong: old state kept=%v, fresh state kept=%v", oldState, newState)
 	}
 	delete(stateStore, "new")
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The whole way through both providers, with made-up answers of Google and GitHub.
+func TestOAuthSignInEndToEnd(t *testing.T) {
+	if err := initStore(filepath.Join(t.TempDir(), "portal.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pdb.Close() })
+	t.Setenv("PORTAL_BASE_URL", "https://portal.example")
+	for _, k := range []string{"GOOGLE", "GITHUB"} {
+		t.Setenv(k+"_CLIENT_ID", "id-"+k)
+		t.Setenv(k+"_CLIENT_SECRET", "secret-"+k)
+	}
+	googleUser := `{"email":"ann@corp.example","email_verified":true}`
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		body := ""
+		switch r.URL.Host + r.URL.Path {
+		case "oauth2.googleapis.com/token", "github.com/login/oauth/access_token":
+			r.ParseForm()
+			if r.PostForm.Get("code") != "the-code" || !strings.HasPrefix(r.PostForm.Get("client_secret"), "secret-") ||
+				!strings.HasPrefix(r.PostForm.Get("redirect_uri"), "https://portal.example/auth/") {
+				t.Errorf("token request: %v", r.PostForm)
+			}
+			body = `{"access_token":"tok"}`
+		case "openidconnect.googleapis.com/v1/userinfo":
+			body = googleUser
+		case "api.github.com/user/emails":
+			body = `[{"email":"wrong@corp.example","primary":true,"verified":false},{"email":"bob@corp.example","primary":false,"verified":true}]`
+		default:
+			t.Errorf("unexpected request to %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})
+	signIn := func(p oauthProvider) (location, email string) {
+		w := httptest.NewRecorder()
+		startOAuth(p)(w, httptest.NewRequest("GET", "https://portal.example/auth/"+p.name, nil))
+		to, _ := url.Parse(w.Header().Get("Location"))
+		r := httptest.NewRequest("GET", "https://portal.example/auth/"+p.name+"/callback?code=the-code&state="+url.QueryEscape(to.Query().Get("state")), nil)
+		for _, c := range w.Result().Cookies() {
+			r.AddCookie(c)
+		}
+		w = httptest.NewRecorder()
+		callbackOAuth(p)(w, r)
+		for _, c := range w.Result().Cookies() {
+			if c.Name == sessionCookie && c.Value != "" {
+				if u, err := sessionUser(c.Value); err == nil {
+					email = u.Email
+				}
+			}
+		}
+		return w.Header().Get("Location"), email
+	}
+	if to, mail := signIn(googleProvider()); to != "/signup" || mail != "ann@corp.example" {
+		t.Errorf("google: %s %s", to, mail)
+	}
+	if to, mail := signIn(githubProvider()); to != "/signup" || mail != "bob@corp.example" {
+		t.Errorf("github: %s %s", to, mail)
+	}
+	googleUser = `{"email":"boss@corp.example","email_verified":false}`
+	if to, mail := signIn(googleProvider()); !strings.Contains(to, "oauth_error") || mail != "" {
+		t.Errorf("an unverified address was accepted: %s %s", to, mail)
+	}
 }

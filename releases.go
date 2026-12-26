@@ -37,6 +37,17 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.40.0", "2026-12-26", "stable",
+		[]string{
+			"New: monitoring. Turn it on with Monitor above the map. While Lumina runs, it checks every 5 minutes which devices still answer, and shows on the map who is down and since when",
+			"One failed firewall gives one message, not one for every device behind it. When nothing answers, Lumina knows that this computer is offline and reports nothing. Phones and user computers that leave are shown, but not reported",
+			"New: Settings > Security > Notifications can also send a message when a device goes down or comes back",
+			"New: measured traffic on the lines of the map, for devices that answer SNMP: the traffic of a device, of a switch port, or of a whole network behind a firewall leg. A line without a measurement shows no traffic, never an estimate",
+			"New: the card of a device lists the traffic of its interfaces, with a graph of the last 24 hours. The graph starts when monitoring starts and is not kept after Lumina closes",
+			"New: Wi-Fi routers and access points send out waves on the map",
+			"The customer portal is ready for subscriptions through Stripe and for sign-in with Google and GitHub. They appear there when they are switched on",
+		},
+		downloadsRepo + "/releases/tag/v1.40.0", "v1.40.0"},
 	{"1.39.0", "2026-12-26", "stable",
 		[]string{
 			"New: Re-scan on a device's card checks only that device, for example after you add its password. The rest of the map stays as it is",

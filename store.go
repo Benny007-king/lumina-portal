@@ -67,9 +67,8 @@ func rb(q string) string {
 //
 //   - users    — every registered account (email + license).
 //   - sessions — cookie-backed login persistence.
-//   - payments — billing state per account; populated later when Stripe is
-//     wired in (status active|canceled|past_due|trialing). "Registered users"
-//     = users; "paid users" = payments WHERE status='active'.
+//   - payments — billing state per account; one row per Stripe
+//     subscription, with the status Stripe gives it (billing.go).
 func schemaStmts() []string {
 	idCol := "id INTEGER PRIMARY KEY AUTOINCREMENT"
 	if dbDialect == "postgres" {
@@ -165,10 +164,9 @@ func initStore(sqlitePath string) error {
 	return loadOrCreateKeypair()
 }
 
-// ---- Billing / payments (wired to Stripe webhooks later) ----
+// ---- Billing / payments ----
 
-// recordPayment upserts the billing state for an account (one active row per
-// subscription). Called from the future payment webhook handler.
+// recordPayment stores the state of a subscription: one row for each.
 func recordPayment(email, plan, status, provider, customerID, subID string, amountCents int, currency string) error {
 	now := time.Now().Format(time.RFC3339)
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -187,18 +185,6 @@ func recordPayment(email, plan, status, provider, customerID, subID string, amou
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		email, plan, status, provider, customerID, subID, amountCents, currency, now, now)
 	return err
-}
-
-// userPlan reports the active paid plan for an email, or "" if not a paying
-// customer. Lets the app/portal distinguish registered vs paid users.
-func userPlan(email string) string {
-	var plan string
-	err := pdb.QueryRow(rb(`SELECT plan FROM payments WHERE email=? AND status='active'
-        ORDER BY updated DESC LIMIT 1`), strings.ToLower(strings.TrimSpace(email))).Scan(&plan)
-	if err != nil {
-		return ""
-	}
-	return plan
 }
 
 func loadOrCreateKeypair() error {

@@ -23,7 +23,7 @@ import (
    and works as soon as they are provided:
      GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
      GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET
-     PORTAL_BASE_URL  (default http://localhost:8090)
+     PORTAL_BASE_URL  (default: the address Render gives, else http://localhost:8090)
 
    After a successful callback the user is provisioned, the session cookie
    is set directly on the callback response, and the browser lands on
@@ -66,6 +66,9 @@ func (p oauthProvider) configured() bool { return p.clientID != "" && p.clientSe
 
 func portalBaseURL() string {
 	if v := os.Getenv("PORTAL_BASE_URL"); v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	if v := os.Getenv("RENDER_EXTERNAL_URL"); v != "" { // set by Render itself
 		return strings.TrimRight(v, "/")
 	}
 	return "http://localhost:8090"

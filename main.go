@@ -88,7 +88,7 @@ func meHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renewLicense(u)
-	writeJSON(w, 200, map[string]string{"org": u.OrgName, "email": u.Email, "licenseKey": u.LicenseToken})
+	writeJSON(w, 200, accountJSON(u))
 }
 
 func logoutHandler(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +170,7 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "account created but sign-in failed; please try logging in"})
 		return
 	}
-	writeJSON(w, 200, map[string]string{"org": u.OrgName, "email": u.Email, "licenseKey": u.LicenseToken})
+	writeJSON(w, 200, accountJSON(u))
 }
 
 func loginHandler(w http.ResponseWriter, r *http.Request) {
@@ -203,7 +203,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "sign-in failed; please try again"})
 		return
 	}
-	writeJSON(w, 200, map[string]string{"org": u.OrgName, "email": u.Email, "licenseKey": u.LicenseToken})
+	writeJSON(w, 200, accountJSON(u))
 }
 
 // pubkeyHandler exposes the Ed25519 public key so the desktop can verify
@@ -286,6 +286,12 @@ func main() {
 
 	// OAuth (Google / GitHub) — active only when client credentials are set.
 	http.HandleFunc("/api/oauth-config", oauthConfigHandler)
+
+	// Payments — active only when the Stripe keys are set.
+	http.HandleFunc("/api/billing/checkout", checkoutHandler)
+	http.HandleFunc("/api/billing/portal", billingPortalHandler)
+	http.HandleFunc("/api/stripe/webhook", stripeWebhookHandler)
+
 	http.HandleFunc("/auth/google", startOAuth(googleProvider()))
 	http.HandleFunc("/auth/google/callback", callbackOAuth(googleProvider()))
 	http.HandleFunc("/auth/github", startOAuth(githubProvider()))
