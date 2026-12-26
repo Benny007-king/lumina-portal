@@ -37,6 +37,19 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.38.0", "2026-12-26", "stable",
+		[]string{
+			"New: the map is a 3D star field. Every network is a cluster of glowing devices in its own color, the main gateway is the bright star, and each line shows the real way a device reaches its gateway. The small stars around a device are its open ports and extra addresses. Drag to turn it, scroll to come closer; the button 2D brings the flat map back",
+			"New: you see the scan as it happens. Devices light up one after another with a beam from their network, the camera goes to the network that is being scanned, and a progress bar for each network shows how many addresses were checked",
+			"New: a device list next to the map, grouped by network. Click a device to fly to it",
+			"After a scan you are told which devices are new, which did not answer, and which were removed, by name. They are also marked on the map and in the list",
+			"A security finding opens its device on the map with one click, and the most serious findings come first",
+			"Findings you mark as solved stay solved after a restart and after the next scan, with the name and date, and can be opened again. A mark is removed when a scan no longer finds the problem",
+			"The list of vulnerabilities that attackers use now (CISA) is downloaded once a day. Before, it was never loaded. Nothing about your network is sent, and Settings > Security turns it off",
+			"A license can be activated on a computer without internet",
+			"New: Settings > Database & sync > Download a backup saves one file with all your data",
+		},
+		downloadsRepo + "/releases/tag/v1.38.0", "v1.38.0"},
 	{"1.37.0", "2026-12-26", "stable",
 		[]string{
 			"New: Scan my network. On an empty map, one click scans the network this computer is on, starting from its default gateway. You no longer need to know an address",
