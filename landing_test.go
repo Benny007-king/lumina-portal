@@ -41,8 +41,8 @@ func TestReleasesTemplateRenders(t *testing.T) {
 			t.Errorf("releases page missing %q", want)
 		}
 	}
-	if len(releases) == 0 || releases[0].Version != "1.35.1" {
-		t.Errorf("latest release should be 1.35.1, got %+v", releases)
+	if len(releases) == 0 || releases[0].Version != "1.36.0" {
+		t.Errorf("latest release should be 1.36.0, got %+v", releases)
 	}
 }
 

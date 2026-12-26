@@ -37,6 +37,18 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.36.0", "2026-12-26", "stable",
+		[]string{
+			"Active Directory needs only a server, an account and a password. One button, Test and save, finds the encrypted connection (LDAPS on port 636 or StartTLS on port 389) and the rest, and saves only what works",
+			"If the certificate of the directory server is not trusted, no password is sent. You see the certificate and decide. An unencrypted connection is used only if you allow it",
+			"If the directory was set up without encryption, it keeps working and Settings shows a warning. Click Test and save to switch to an encrypted connection",
+			"Changed: when no directory is in use, the local administrator has full access in production, not only Settings",
+			"New: if the directory does not work, the local administrator can choose Work locally in Settings. It asks for the password again, lasts up to 8 hours for that session only, and is written to the audit log",
+			"A scan no longer needs saved credentials. Without them devices are found and recognized from the outside",
+			"A password, directory, license or credential change that could not be stored is now reported as an error. Before, it could look saved and be lost at the next restart",
+			"The organization hub address must use https://. An existing http:// address keeps working and shows a warning",
+		},
+		downloadsRepo + "/releases/tag/v1.36.0", "v1.36.0"},
 	{"1.35.1", "2026-12-25", "stable",
 		[]string{
 			"On a server (Docker) with its own key in LUMINA_MASTER_KEY or MASTER_KEY_FILE, the database backups next to the data are now protected with that key too",
