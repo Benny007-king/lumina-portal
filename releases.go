@@ -37,6 +37,18 @@ const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.37.0", "2026-12-26", "stable",
+		[]string{
+			"New: Scan my network. On an empty map, one click scans the network this computer is on, starting from its default gateway. You no longer need to know an address",
+			"The map always shows all your devices when it opens and while a scan adds more, until you move it yourself. Devices keep their places when the map refreshes, and moving or zooming a large map is smooth",
+			"Settings are divided into four tabs: Directory, Security, License & updates, and Database & sync. Messages appear on the screen itself instead of in a separate window",
+			"The local AI answers follow-up questions much faster, because it no longer reads the whole network description again for each one. Explain my posture returns at once while the map and the findings have not changed",
+			"On large networks, the local AI now gets a short summary that fits its memory. Before, a long description was cut off without notice. A device you name in a question is always included",
+			"Scans no longer wait for devices that do not answer SNMP. With SNMP credentials saved, that wait could reach 16 seconds for each such device",
+			"Security findings for maps with hundreds of devices are calculated much faster",
+			"The desktop app is smaller, and its window may now use only the few system functions it needs",
+		},
+		downloadsRepo + "/releases/tag/v1.37.0", "v1.37.0"},
 	{"1.36.0", "2026-12-26", "stable",
 		[]string{
 			"Active Directory needs only a server, an account and a password. One button, Test and save, finds the encrypted connection (LDAPS on port 636 or StartTLS on port 389) and the rest, and saves only what works",
