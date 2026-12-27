@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"net/http"
 	"os"
+	"strings"
 )
 
 /*
@@ -27,24 +28,24 @@ type roadmapItem struct {
 	Points                       []string
 }
 
-var blogPosts = []blogPost{
-	{"2026-06-03", "Security", "Network-learned Security AI + 0-100 score",
-		"Findings now derive live from the discovered graph — default credentials, weak SNMP/TLS, flat segments, missing HA, unpatched Windows — and roll into one posture score."},
-	{"2026-06-03", "Discovery", "Multi-homed devices, SNMP & far-side hosts",
-		"Firewalls and load balancers are modelled as one device across every leg; hosts behind a NAT/SNIP are found via the gateway's ARP table — even with no route from the scanner."},
-	{"2026-06-03", "Vendors", "30+ vendor drivers with deep facts",
-		"Each driver pulls hostname, OS/build, serial, uptime and security posture over SSH/WinRM/SNMP, with its own colour-coded topology icon."},
+// newestPosts is the changelog on the front page: the last three releases.
+func newestPosts() []blogPost {
+	var out []blogPost
+	for _, r := range releases[:min(3, len(releases))] {
+		out = append(out, blogPost{r.Date, "v" + r.Version, "What is new in " + r.Version, strings.TrimPrefix(r.Notes[0], "New: ")})
+	}
+	return out
 }
 
 var roadmap = []roadmapItem{
-	{"v1.4", "Shipped", "Vendor depth & Security AI", "done",
-		[]string{"30+ vendor drivers, serial/uptime/build", "Network-learned findings + 0-100 score", "Multi-homed + HA + ARP-behind-gateway"}},
-	{"v1.5", "Shipped", "Scoring trends & reporting", "done",
-		[]string{"Security-score history graph", "PDF/CSV posture export", "Per-segment risk drill-down"}},
-	{"v1.6", "Shipping now", "SNMPv3, CVE advice & topology depth", "done",
-		[]string{"SNMPv3 NoAuthNoPriv (v2c fallback)", "CVE-matched upgrade recommendations", "SNMP throughput (Gbps) + LLDP/CDP links"}},
-	{"v2.0", "Next", "Appliance & SaaS", "next",
-		[]string{"Docker server mode (live)", "FreeBSD A/B-ZFS appliance", "Continuous scheduled discovery + SSO"}},
+	{"v1.32 – v1.35", "Shipped", "Safe updates and stored secrets", "done",
+		[]string{"Updates inside the app, online or from a file", "Passwords locked to the computer, with a recovery key", "A copy of the data in your own database"}},
+	{"v1.36 – v1.39", "Shipped", "A scan you can watch", "done",
+		[]string{"3D map that fills up while the scan runs", "Scheduled scans and messages to Slack, Teams or Discord", "Warning when the SSH key of a device changes"}},
+	{"v1.40 – v1.41", "Now", "Monitoring", "done",
+		[]string{"Who is down, since when, and availability over 30 days", "Measured traffic on the lines, with a warning for full ones", "Certificates that are about to expire"}},
+	{"Next", "Planned", "Signed Windows installer", "next",
+		[]string{"Windows shows the publisher when you install"}},
 }
 
 func landingHandler(w http.ResponseWriter, r *http.Request) {
@@ -53,12 +54,15 @@ func landingHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := map[string]any{
-		"Posts":       blogPosts,
+		"Posts":       newestPosts(),
 		"Roadmap":     roadmap,
 		"CheckoutURL": envOr("PAYMENT_URL", "/signup?plan=pro"),
 		"DemoURL":     envOr("DEMO_DOWNLOAD_URL", "/docs"),
 		"LinkedInURL": os.Getenv("LINKEDIN_URL"), // shown only when set
 		"YouTubeURL":  os.Getenv("YOUTUBE_URL"),
+	}
+	if _, on, _ := paidSince(); on {
+		data["TrialDays"] = trialDays
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = landingTmpl.Execute(w, data)
@@ -250,7 +254,7 @@ footer{padding:48px 0;border-top:1px solid var(--brd);color:var(--mut);font-size
 
 <!-- ============ PRICING ============ -->
 <section id="pricing" class="blk wrap">
-  <div class="reveal"><span class="eyebrow">Pricing</span><h2 class="h2">Start free. Upgrade for production.</h2></div>
+  <div class="reveal"><span class="eyebrow">Pricing</span><h2 class="h2">Start free. Upgrade for production.</h2>{{if .TrialDays}}<p class="sub">A new account can try everything for {{.TrialDays}} days. No card needed.</p>{{end}}</div>
   <div class="prices">
     <div class="price glass reveal"><div class="tier">Community</div><div class="amt">$0</div>
       <ul><li><svg fill="none" stroke-width="2" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Demo-mode topology</li><li><svg fill="none" stroke-width="2" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Security AI preview</li><li><svg fill="none" stroke-width="2" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Single workstation</li></ul>
@@ -267,7 +271,7 @@ footer{padding:48px 0;border-top:1px solid var(--brd);color:var(--mut);font-size
 <!-- ============ ROADMAP ============ -->
 <section id="roadmap" class="blk wrap">
   <div class="reveal"><span class="eyebrow">What's next</span><h2 class="h2">Roadmap &amp; future versions</h2>
-  <p class="sub">Pro &amp; Enterprise get new feature releases on their channel.</p></div>
+  <p class="sub">Updates are part of every license. <a href="/releases" style="color:var(--cy)">All versions →</a></p></div>
   <div class="tl">{{range .Roadmap}}
     <div class="node reveal {{if eq .Status "done"}}done{{end}}"><span class="ver">{{.Version}}</span><span class="when">{{.When}}</span>
       <h4>{{.Title}}</h4><ul>{{range .Points}}<li>{{.}}</li>{{end}}</ul></div>

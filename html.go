@@ -39,6 +39,8 @@ const portalHTML = `<!DOCTYPE html>
   .keyval { width:100%; background:#020617; border:1px dashed #4f46e5; border-radius:10px; padding:12px; color:#a5b4fc; font-family:ui-monospace,monospace; font-size:11px; word-break:break-all; line-height:1.6; }
   .copybtn { margin-top:10px; width:100%; padding:10px; border:1px solid #4f46e5; background:rgba(79,70,229,.12); color:#c7d2fe; border-radius:10px; font-weight:700; font-size:12px; cursor:pointer; }
   .hint { color:#64748b; font-size:11px; line-height:1.6; margin-top:14px; }
+  .link { background:none; border:none; color:#a5b4fc; font-size:12px; cursor:pointer; text-decoration:underline; padding:6px 0; margin-top:8px; }
+  .msg.ok { background:rgba(16,185,129,.1); border:1px solid rgba(16,185,129,.3); color:#6ee7b7; }
   .success-icon { width:54px;height:54px;border-radius:50%;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3);display:flex;align-items:center;justify-content:center;margin:0 auto 14px;font-size:26px; }
 </style>
 </head>
@@ -49,7 +51,7 @@ const portalHTML = `<!DOCTYPE html>
   <div class="sub">Production License Activation</div>
 
   <div id="auth-view">
-    <div class="tabs">
+    <div class="tabs" id="tabs">
       <button class="tab active" id="tab-register" onclick="switchTab('register')">Create Account</button>
       <button class="tab" id="tab-login" onclick="switchTab('login')">Sign In</button>
     </div>
@@ -58,12 +60,15 @@ const portalHTML = `<!DOCTYPE html>
       <label>Organization</label>
       <input id="org" placeholder="Acme Corp" autocomplete="organization" />
     </div>
-    <label>Email</label>
-    <input id="email" type="email" placeholder="you@company.com" autocomplete="email" />
-    <label>Password</label>
+    <div id="email-field">
+      <label for="email">Email</label>
+      <input id="email" type="email" placeholder="you@company.com" autocomplete="email" />
+    </div>
+    <label for="password" id="password-label">Password</label>
     <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
 
     <button class="btn" id="submit" onclick="submitAuth()">Create Account & Generate Key</button>
+    <button class="link" id="forgot" style="display:none" onclick="forgot()">Forgot your password?</button>
 
     <div id="oauth" style="display:none">
     <div class="divider">or continue with</div>
@@ -79,14 +84,16 @@ const portalHTML = `<!DOCTYPE html>
     </div>
     </div>
 
-    <div id="msg"></div>
+    <div id="msg" role="status"></div>
   </div>
 
   <div id="key-view" style="display:none;">
-    <div class="success-icon">✓</div>
-    <h1 style="margin-bottom:4px;">Account Ready</h1>
+    <div class="success-icon" id="key-icon">✓</div>
+    <h1 style="margin-bottom:4px;" id="key-title">Account Ready</h1>
     <div class="sub" id="org-label"></div>
     <p class="hint" id="linked" role="status" style="display:none;color:#fbbf24;margin-bottom:14px"></p>
+    <p class="hint" id="access" role="status" style="display:none;color:#fbbf24;font-size:13px;margin-bottom:14px"></p>
+    <div id="has-key">
     <label>Your Production License Key</label>
     <div class="keybox">
       <div class="keyval" id="license"></div>
@@ -98,34 +105,56 @@ const portalHTML = `<!DOCTYPE html>
     </p>
     <a class="btn" href="%%DOWNLOAD_URL%%" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;background:linear-gradient(120deg,#6366f1,#06b6d4);margin-bottom:10px;">⬇ Download Lumina NetOS</a>
     <a href="/download/offline" style="display:block;text-align:center;font-size:12px;color:#94a3b8;margin:-2px 0 12px;">Offline update package (.lupdate) — for machines without internet</a>
+    </div>
     <div id="plan" style="display:none;border-top:1px solid #1e293b;margin-top:18px;padding-top:4px">
       <label>Subscription</label>
       <p id="plan-text" role="status" style="font-size:13px;line-height:1.5"></p>
       <button class="btn" id="plan-btn" style="margin-top:12px"></button>
       <p id="plan-err" role="alert" style="color:#fb7185;font-size:12px;line-height:1.5;margin-top:8px"></p>
     </div>
-    <button class="btn" onclick="revokeKey()" style="background:#7f1d1d;margin-bottom:10px;">Revoke &amp; Reissue Key</button>
+    <button class="btn" id="revoke" onclick="revokeKey()" style="background:#7f1d1d;margin-bottom:10px;">Revoke &amp; Reissue Key</button>
     <button class="btn" onclick="signOut()" style="background:#1e293b;">Sign out</button>
   </div>
 </div>
 
 <script>
-  var mode = 'register';
+  var mode = 'register', canReset = false;
+  // The token from the email. It stays out of the history of the browser.
+  var resetToken = (location.hash.match(/^#reset=([\w-]+)$/) || [])[1];
   function switchTab(m){
     mode = m;
+    var reset = m==='reset';
+    document.getElementById('tabs').style.display = reset ? 'none' : '';
+    document.getElementById('email-field').style.display = reset ? 'none' : '';
+    document.getElementById('password-label').textContent = reset ? 'New password (at least 8 characters)' : 'Password';
+    document.getElementById('password').autocomplete = m==='login' ? 'current-password' : 'new-password';
+    document.getElementById('forgot').style.display = m==='login' && canReset ? '' : 'none';
     document.getElementById('tab-register').classList.toggle('active', m==='register');
     document.getElementById('tab-login').classList.toggle('active', m==='login');
     document.getElementById('org-field').style.display = m==='register' ? 'block' : 'none';
-    document.getElementById('submit').textContent = m==='register' ? 'Create Account & Generate Key' : 'Sign In & Retrieve Key';
+    document.getElementById('submit').textContent = reset ? 'Set New Password & Sign In' : m==='register' ? 'Create Account & Generate Key' : 'Sign In & Retrieve Key';
     document.getElementById('msg').innerHTML = '';
   }
   // textContent, never innerHTML: the text may come from the address bar.
-  function showErr(t){
+  function showErr(t, ok){
     var d = document.createElement('div');
-    d.className = 'msg err';
+    d.className = 'msg ' + (ok ? 'ok' : 'err');
     d.textContent = t;
     document.getElementById('msg').replaceChildren(d);
   }
+
+  async function forgot(){
+    var email = document.getElementById('email').value.trim(), btn = document.getElementById('forgot');
+    if(!email){ showErr('Enter your email address above first.'); document.getElementById('email').focus(); return; }
+    btn.disabled = true;
+    try {
+      var res = await fetch('/api/password/forgot', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email:email})});
+      if(res.ok) showErr('If an account exists for ' + email + ', a link to set a new password is on its way. It works for one hour. Check the spam folder too.', true);
+      else showErr((await res.json()).error || 'Something went wrong.');
+    } catch(e){ showErr('Cannot reach the licensing server.'); }
+    btn.disabled = false;
+  }
+  if(resetToken){ history.replaceState({}, '', '/signup'); switchTab('reset'); }
 
   function oauth(p){
     window.location.href = '/auth/' + p;
@@ -134,7 +163,9 @@ const portalHTML = `<!DOCTYPE html>
   // Show the sign-in providers that are set up on this server.
   fetch('/api/oauth-config').then(function(r){return r.json();}).then(function(d){
     ['google','github'].forEach(function(p){ if(!d[p]) document.getElementById('btn-' + p).remove(); });
-    if(d.google || d.github) document.getElementById('oauth').style.display = 'block';
+    canReset = !!d.reset;
+    if(mode==='login' && canReset) document.getElementById('forgot').style.display = '';
+    if((d.google || d.github) && mode!=='reset') document.getElementById('oauth').style.display = 'block';
   }).catch(function(){});
 
   // Handle return from an OAuth round-trip.
@@ -157,6 +188,13 @@ const portalHTML = `<!DOCTYPE html>
     document.getElementById('org-label').textContent = d.org + ' · ' + d.email;
     document.getElementById('auth-view').style.display='none';
     document.getElementById('key-view').style.display='block';
+    var a = d.access || {}, ended = !d.licenseKey, box = document.getElementById('access');
+    document.getElementById('has-key').style.display = document.getElementById('revoke').style.display = ended ? 'none' : '';
+    document.getElementById('key-icon').style.display = ended ? 'none' : '';
+    document.getElementById('key-title').textContent = ended ? 'No Active License' : 'Account Ready';
+    box.style.display = ended || a.state==='trial' ? 'block' : 'none';
+    if(ended) box.textContent = 'Your trial or subscription has ended. Subscribe to Pro to get your license key and the downloads. The data in your app stays as it is.';
+    else if(a.state==='trial') box.textContent = 'Trial: ' + a.daysLeft + (a.daysLeft===1 ? ' day' : ' days') + ' left, until ' + new Date(a.until).toLocaleDateString() + '. Subscribe below to keep using Lumina NetOS after that.';
     showPlan(d.billing || {});
   }
 
@@ -193,12 +231,12 @@ const portalHTML = `<!DOCTYPE html>
     for(var i = 0; i < 15; i++){
       await new Promise(function(r){ setTimeout(r, 2000); });
       var d = await fetch('/api/me').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
-      if(d && d.billing && d.billing.paying){ showPlan(d.billing); return; }
+      if(d && d.billing && d.billing.paying){ showKey(d); return; }
     }
     t.textContent = 'Stripe has not confirmed the payment yet. Reload this page in a few minutes before you pay again.';
   }
   fetch('/api/me').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-    if(!d || !d.licenseKey) return;
+    if(!d || !d.email || resetToken) return;
     showKey(d);
     if(new URLSearchParams(window.location.search).get('paid')){
       history.replaceState({}, '', '/signup');
@@ -232,14 +270,19 @@ const portalHTML = `<!DOCTYPE html>
     var org = document.getElementById('org').value.trim();
     var btn = document.getElementById('submit');
     document.getElementById('msg').innerHTML = '';
-    if(!email || !password || (mode==='register' && !org)){ showErr('Please fill in all fields.'); return; }
+    if((!email && mode!=='reset') || !password || (mode==='register' && !org)){ showErr('Please fill in all fields.'); return; }
     btn.disabled = true;
     try {
-      var path = mode==='register' ? '/api/register' : '/api/login';
-      var body = mode==='register' ? {email:email,password:password,org:org} : {email:email,password:password};
+      var path = {register:'/api/register', login:'/api/login', reset:'/api/password/reset'}[mode];
+      var body = mode==='reset' ? {token:resetToken, password:password} : mode==='register' ? {email:email,password:password,org:org} : {email:email,password:password};
       var res = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
       var data = await res.json();
-      if(!res.ok){ showErr(data.error || 'Something went wrong.'); btn.disabled=false; return; }
+      if(!res.ok){
+        if(mode==='reset' && /link/.test(data.error)) switchTab('login'); // ask for a new link there
+        showErr(data.error || 'Something went wrong.'); btn.disabled=false; return;
+      }
+      if(mode==='reset'){ resetToken = ''; switchTab('login'); }
+      document.getElementById('password').value = '';
       showKey(data);
     } catch(e){ showErr('Cannot reach the licensing server.'); }
     btn.disabled = false;

@@ -87,7 +87,6 @@ func meHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 401, map[string]string{"error": "session expired"})
 		return
 	}
-	renewLicense(u)
 	writeJSON(w, 200, accountJSON(u))
 }
 
@@ -134,7 +133,13 @@ func revokeKeyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	newTok, err := revokeAndReissue(u.Email)
+	var bad userError
+	if errors.As(err, &bad) {
+		writeJSON(w, 403, map[string]string{"error": bad.Error()})
+		return
+	}
 	if err != nil {
+		log.Printf("reissue failed: %v", err)
 		writeJSON(w, 500, map[string]string{"error": "failed to reissue key"})
 		return
 	}
@@ -197,7 +202,6 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	loginFailures.forget(mailKey)
-	renewLicense(u)
 	if err := setSession(w, r, u.Email); err != nil {
 		log.Printf("session creation failed after login email=%q: %v", u.Email, err)
 		writeJSON(w, 500, map[string]string{"error": "sign-in failed; please try again"})
@@ -251,8 +255,13 @@ func main() {
 		log.Fatalf("store init failed: %v", err)
 	}
 
+	if err := startPaidLicenses(); err != nil {
+		log.Fatalf("store init failed: %v", err)
+	}
+
 	// Expire stale sessions on boot, then hourly (plus abandoned OAuth states).
 	sweepSessions()
+	sweepResets()
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
@@ -261,6 +270,8 @@ func main() {
 			sweepOAuth()
 			loginFailures.sweep()
 			signups.sweep()
+			resets.sweep()
+			sweepResets()
 		}
 	}()
 
@@ -283,6 +294,9 @@ func main() {
 	http.HandleFunc("/api/pubkey", pubkeyHandler)
 	http.HandleFunc("/api/revoked", revokedHandler)     // denylist of revoked token ids (engines poll this)
 	http.HandleFunc("/api/revoke-key", revokeKeyHandler) // revoke my current key + reissue a fresh one
+	http.HandleFunc("/api/license/refresh", refreshHandler) // an engine fetches the current key of its account
+	http.HandleFunc("/api/password/forgot", forgotHandler)  // active only when the mail keys are set
+	http.HandleFunc("/api/password/reset", resetHandler)
 
 	// OAuth (Google / GitHub) — active only when client credentials are set.
 	http.HandleFunc("/api/oauth-config", oauthConfigHandler)

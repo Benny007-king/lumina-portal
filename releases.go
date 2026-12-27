@@ -13,8 +13,9 @@ import (
    The portal is the source of truth for "what's the latest version".
    The desktop engine polls /api/latest and compares to its own build.
    Releases map 1:1 to git tags (v<version>). The source repo is private, so
-   installers are published as GitHub Releases on the PUBLIC downloads repo
-   (installers + notes only, no source); DownloadURL points at that release.
+   installers are published as GitHub Releases on a second private repo
+   (installers only). Customers get the files through downloads.go; the
+   DownloadURL below is only a link for whoever may open that repo.
    Versions before 1.27.2 were never published as installers and link to the
    downloads repo's release list instead.
    ======================================================================
@@ -29,14 +30,24 @@ type Release struct {
 	GitTag      string   `json:"gitTag"`
 }
 
-// downloadsRepo is the PUBLIC repo that hosts the installers (the source repo
-// is private, so its release pages 404 for customers).
+// downloadsRepo is the private repo that holds the installers.
 const downloadsRepo = "https://github.com/Benny007-king/lumina-netos-releases"
 
 
 
 // releases — newest first. Add a new entry (and push a matching git tag) per release.
 var releases = []Release{
+	{"1.41.0", "2026-12-27", "stable",
+		[]string{
+			"New: the measurements are kept. The traffic graphs in the cards show the last 24 hours or the last 30 days, also after Lumina was closed. Lumina measures while it runs with monitoring on",
+			"New: how reliable a device is. Its card shows how many of the checks it answered in 7 and in 30 days",
+			"New: a warning when a line is almost full. When an interface with a line on the map uses more than 80% of its speed for 15 minutes, the line turns orange on the 3D map, and a notification can be sent",
+			"New: certificates that expire. A scan reads the certificates that devices show for HTTPS and secure LDAP. The date is on the card of the device, and Security AI lists those that expire within 30 days or have expired",
+			"New: notifications for certificates, 30 days before, 7 days before and when they expire: after a scan, and daily while monitoring is on. A renewed certificate is read again first, so it is not reported",
+			"A license is renewed by itself when this computer is online. After a trial or once a year, nobody has to paste a new key",
+			"The customer portal can reset a forgotten password by email, and give new accounts a trial of 14 days. Both appear there when they are switched on. Existing accounts keep their license",
+		},
+		downloadsRepo + "/releases/tag/v1.41.0", "v1.41.0"},
 	{"1.40.0", "2026-12-26", "stable",
 		[]string{
 			"New: monitoring. Turn it on with Monitor above the map. While Lumina runs, it checks every 5 minutes which devices still answer, and shows on the map who is down and since when",

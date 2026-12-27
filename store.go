@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"regexp"
 	"strconv"
@@ -110,6 +109,11 @@ func schemaStmts() []string {
             jti     TEXT PRIMARY KEY,
             revoked TEXT NOT NULL
         )`,
+		`CREATE TABLE IF NOT EXISTS password_resets (
+            token_hash TEXT PRIMARY KEY,
+            email      TEXT NOT NULL,
+            created    BIGINT NOT NULL
+        )`,
 	}
 }
 
@@ -157,6 +161,12 @@ func initStore(sqlitePath string) error {
 	// 1.33.0: whether the email was proved by an identity provider.
 	if _, err = conn.Exec(`SELECT email_verified FROM users WHERE 1=0`); err != nil {
 		if _, err = conn.Exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("schema (%s): %w", dbDialect, err)
+		}
+	}
+	// 1.41.0: keys issued before this moment cannot fetch a new one (access.go).
+	if _, err = conn.Exec(`SELECT keys_from FROM users WHERE 1=0`); err != nil {
+		if _, err = conn.Exec(`ALTER TABLE users ADD COLUMN keys_from BIGINT NOT NULL DEFAULT 0`); err != nil {
 			return fmt.Errorf("schema (%s): %w", dbDialect, err)
 		}
 	}
@@ -277,6 +287,10 @@ type LicensePayload struct {
 }
 
 func mintLicense(org, email, plan string) (string, error) {
+	return mintUntil(org, email, plan, time.Now().AddDate(1, 0, 0))
+}
+
+func mintUntil(org, email, plan string, end time.Time) (string, error) {
 	jti := make([]byte, 12)
 	if _, err := rand.Read(jti); err != nil {
 		return "", err
@@ -286,7 +300,7 @@ func mintLicense(org, email, plan string) (string, error) {
 		Email:  email,
 		Plan:   plan,
 		Issued: time.Now().Unix(),
-		Exp:    time.Now().AddDate(1, 0, 0).Unix(), // 1-year license
+		Exp:    end.Unix(),
 		JTI:    base64.RawURLEncoding.EncodeToString(jti),
 	}
 	body, err := json.Marshal(payload)
@@ -299,41 +313,6 @@ func mintLicense(org, email, plan string) (string, error) {
 
 // renewBefore is how long before expiry an account's key is replaced by a new one.
 const renewBefore = 30 * 24 * time.Hour
-
-// renewLicense gives an account whose key expires soon (or has expired) a new
-// one for another year. The old key is NOT revoked: installs keep working until
-// it expires, so there is time to paste the new one. Best effort — on failure
-// the account keeps showing its current key.
-func renewLicense(u *User) {
-	p := licenseOf(u.LicenseToken)
-	if p == nil || p.Exp == 0 || time.Until(time.Unix(p.Exp, 0)) > renewBefore {
-		return
-	}
-	plan := p.Plan
-	if plan == "" {
-		plan = "pro"
-	}
-	tok, err := mintLicense(u.OrgName, u.Email, plan)
-	if err != nil {
-		log.Printf("license renewal failed: %v", err)
-		return
-	}
-	// Only over the key we looked at: two pages open at once must not each
-	// store a different new key.
-	res, err := pdb.Exec(rb(`UPDATE users SET license_token = ? WHERE email = ? AND license_token = ?`), tok, u.Email, u.LicenseToken)
-	if err != nil {
-		log.Printf("license renewal failed: %v", err)
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 1 {
-		u.LicenseToken = tok
-		return
-	}
-	var cur string
-	if pdb.QueryRow(rb(`SELECT license_token FROM users WHERE email = ?`), u.Email).Scan(&cur) == nil {
-		u.LicenseToken = cur
-	}
-}
 
 // jtiOf extracts the token's unique id (jti) from its signed payload — the id an
 // engine denylists to revoke it. Returns "" if the token can't be parsed.
@@ -382,6 +361,15 @@ func revokedJTIs() ([]string, error) {
 // (new jti), so a leaked key can be killed without re-keying the whole org.
 func revokeAndReissue(email string) (string, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
+	licenseMu.Lock()
+	defer licenseMu.Unlock()
+	a, err := accessOf(email)
+	if err != nil {
+		return "", err
+	}
+	if !a.ok() {
+		return "", userError("this account has no license: its trial or subscription has ended")
+	}
 	var org, oldTok string
 	if err := pdb.QueryRow(rb(`SELECT org_name, license_token FROM users WHERE email = ?`), email).Scan(&org, &oldTok); err != nil {
 		return "", err
@@ -392,11 +380,16 @@ func revokeAndReissue(email string) (string, error) {
 			return "", err
 		}
 	}
-	newTok, err := mintLicense(org, email, "pro")
+	now := time.Now()
+	plan, end := "pro", now.AddDate(1, 0, 0)
+	if a.State == "trial" {
+		plan, end = "trial", a.until
+	}
+	newTok, err := mintUntil(org, email, plan, end)
 	if err != nil {
 		return "", err
 	}
-	if _, err := pdb.Exec(rb(`UPDATE users SET license_token = ? WHERE email = ?`), newTok, email); err != nil {
+	if _, err := pdb.Exec(rb(`UPDATE users SET license_token = ?, keys_from = ? WHERE email = ?`), newTok, now.Unix(), email); err != nil {
 		return "", err
 	}
 	return newTok, nil
@@ -496,12 +489,13 @@ func createUser(email, password, org string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	token, err := mintLicense(org, email, "pro")
+	now := time.Now()
+	token, err := newAccountLicense(org, email, now)
 	if err != nil {
 		return nil, err
 	}
 	if _, err = pdb.Exec(rb(`INSERT INTO users (email, pass_hash, org_name, license_token, created)
-        VALUES (?, ?, ?, ?, ?)`), email, ph, org, token, time.Now().Format(time.RFC3339)); err != nil {
+        VALUES (?, ?, ?, ?, ?)`), email, ph, org, token, now.Format(time.RFC3339)); err != nil {
 		return nil, err
 	}
 	return &User{Email: email, OrgName: org, LicenseToken: token}, nil
@@ -561,12 +555,13 @@ func findOrCreateOAuthUser(email, org string) (u *User, tookOver bool, err error
 	if org == "" {
 		org = orgFromEmail(email)
 	}
-	token, err = mintLicense(org, email, "pro")
+	now := time.Now()
+	token, err = newAccountLicense(org, email, now)
 	if err != nil {
 		return nil, false, err
 	}
 	if _, err = pdb.Exec(rb(`INSERT INTO users (email, pass_hash, org_name, license_token, created, email_verified)
-        VALUES (?, ?, ?, ?, ?, 1)`), email, ph, org, token, time.Now().Format(time.RFC3339)); err != nil {
+        VALUES (?, ?, ?, ?, ?, 1)`), email, ph, org, token, now.Format(time.RFC3339)); err != nil {
 		return nil, false, err
 	}
 	return &User{Email: email, OrgName: org, LicenseToken: token}, false, nil

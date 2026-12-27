@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,7 +33,7 @@ import (
    server. A signed message from Stripe says that something changed, and the
    state is then read from Stripe itself, so messages that arrive late, twice
    or in the wrong order cannot store an old state.
-   A payment does not decide who gets a license: every account still has one.
+   What a payment means for the license: see access.go.
    ======================================================================
 */
 
@@ -311,14 +312,29 @@ func syncSubscription(ctx context.Context, id string) error {
 		return err
 	}
 	log.Printf("subscription %s is now %s", id, s.Status)
-	return nil
+	u, err := userByEmail(email)
+	if err == sql.ErrNoRows {
+		return nil // a subscription made by hand in Stripe, before its account exists
+	}
+	if err == nil {
+		_, err = refreshLicense(u)
+	}
+	return err
 }
 
-// accountJSON is what the account page shows.
+// accountJSON is what the account page shows. It brings the license up to date first.
 func accountJSON(u *User) map[string]any {
+	a, err := refreshLicense(u)
+	if err != nil {
+		log.Printf("license state failed: %v", err)
+	}
+	key := u.LicenseToken
+	if !a.ok() {
+		key = ""
+	}
 	b, err := billingOf(u.Email)
 	if err != nil {
 		log.Printf("billing state failed: %v", err)
 	}
-	return map[string]any{"org": u.OrgName, "email": u.Email, "licenseKey": u.LicenseToken, "billing": b}
+	return map[string]any{"org": u.OrgName, "email": u.Email, "licenseKey": key, "billing": b, "access": a}
 }

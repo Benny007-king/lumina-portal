@@ -140,6 +140,7 @@ func oauthConfigHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{
 		"google": googleProvider().configured(),
 		"github": githubProvider().configured(),
+		"reset":  mailOn(), // "Forgot password?" needs a mail service
 	})
 }
 

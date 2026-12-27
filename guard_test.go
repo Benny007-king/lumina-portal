@@ -72,7 +72,7 @@ func TestLicenseRenewedShortlyBeforeExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := u.LicenseToken
-	if renewLicense(u); u.LicenseToken != fresh {
+	if _, err = refreshLicense(u); err != nil || u.LicenseToken != fresh {
 		t.Fatal("a key with a year left was replaced")
 	}
 	old := signForTest(t, LicensePayload{Org: "Corp", Email: u.Email, Plan: "pro", Exp: time.Now().Add(10 * 24 * time.Hour).Unix(), JTI: "old"})
@@ -81,8 +81,8 @@ func TestLicenseRenewedShortlyBeforeExpiry(t *testing.T) {
 	}
 	u.LicenseToken = old
 	second := *u // the same page open twice
-	renewLicense(u)
-	renewLicense(&second)
+	refreshLicense(u)
+	refreshLicense(&second)
 	if u.LicenseToken == old || second.LicenseToken != u.LicenseToken {
 		t.Fatal("not renewed, or two different keys handed out")
 	}

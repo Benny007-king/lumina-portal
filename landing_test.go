@@ -8,7 +8,8 @@ import (
 // Ensures the cinematic landing template parses and renders with real data.
 func TestLandingTemplateRenders(t *testing.T) {
 	data := map[string]any{
-		"Posts":       blogPosts,
+		"Posts":       newestPosts(),
+		"TrialDays":   trialDays,
 		"Roadmap":     roadmap,
 		"CheckoutURL": "/signup?plan=pro",
 		"DemoURL":     "https://example.com/demo",
@@ -18,7 +19,7 @@ func TestLandingTemplateRenders(t *testing.T) {
 		t.Fatalf("landing template execute failed: %v", err)
 	}
 	out := sb.String()
-	for _, want := range []string{"LUMINA", "net3d", "Roadmap", "Buy Pro", "Watch a tutorial", "v2.0", "/docs"} {
+	for _, want := range []string{"LUMINA", "net3d", "Roadmap", "Buy Pro", "Watch a tutorial", "/docs", "try everything for 14 days", "What is new in "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered landing page missing %q", want)
 		}
@@ -41,8 +42,8 @@ func TestReleasesTemplateRenders(t *testing.T) {
 			t.Errorf("releases page missing %q", want)
 		}
 	}
-	if len(releases) == 0 || releases[0].Version != "1.40.0" {
-		t.Errorf("latest release should be 1.40.0, got %+v", releases)
+	if len(releases) == 0 || releases[0].Version != "1.41.0" {
+		t.Errorf("latest release should be 1.41.0, got %+v", releases)
 	}
 }
 

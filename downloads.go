@@ -157,9 +157,12 @@ func assetAPIURL(token, version, name string) (string, error) {
 }
 
 // verifyCustomerLicense accepts a license token this portal signed that has
-// not expired and was not revoked. (Every registered account gets a license;
-// whether it pays is in the payments table, see billing.go.)
+// not expired and was not revoked. Who gets one is decided in access.go.
 func verifyCustomerLicense(token string) (*LicensePayload, error) {
+	return verifyCustomerLicenseAt(token, time.Now())
+}
+
+func verifyCustomerLicenseAt(token string, now time.Time) (*LicensePayload, error) {
 	parts := strings.Split(strings.TrimSpace(token), ".")
 	if len(parts) != 2 {
 		return nil, errors.New("malformed license")
@@ -173,7 +176,7 @@ func verifyCustomerLicense(token string) (*LicensePayload, error) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, errors.New("malformed license")
 	}
-	if p.Exp != 0 && time.Now().Unix() > p.Exp {
+	if p.Exp != 0 && now.Unix() > p.Exp {
 		return nil, errors.New("license expired")
 	}
 	if revoked, err := revokedJTIs(); err == nil {
@@ -202,8 +205,13 @@ func signedInUser(r *http.Request) *User {
 // downloadHandler serves /download/installer, /download/msi and
 // /download/offline to signed-in customers.
 func downloadHandler(w http.ResponseWriter, r *http.Request) {
-	if signedInUser(r) == nil {
+	u := signedInUser(r)
+	if u == nil {
 		http.Redirect(w, r, "/signup?next=download", http.StatusFound)
+		return
+	}
+	if a, err := accessOf(u.Email); err != nil || !a.ok() {
+		http.Redirect(w, r, "/signup", http.StatusFound) // the account page says why
 		return
 	}
 	version, ok := resolveVersion(r.URL.Query().Get("version"))
