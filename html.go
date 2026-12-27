@@ -39,6 +39,8 @@ const portalHTML = `<!DOCTYPE html>
   .keyval { width:100%; background:#020617; border:1px dashed #4f46e5; border-radius:10px; padding:12px; color:#a5b4fc; font-family:ui-monospace,monospace; font-size:11px; word-break:break-all; line-height:1.6; }
   .copybtn { margin-top:10px; width:100%; padding:10px; border:1px solid #4f46e5; background:rgba(79,70,229,.12); color:#c7d2fe; border-radius:10px; font-weight:700; font-size:12px; cursor:pointer; }
   .hint { color:#64748b; font-size:11px; line-height:1.6; margin-top:14px; }
+  .home { display:inline-flex; align-items:center; gap:7px; margin:-10px 0 14px -10px; padding:8px 13px; border:1px solid #334155; border-radius:10px; color:#cbd5e1; font-size:12px; font-weight:700; text-decoration:none; transition:background-color .15s, color .15s; }
+  .home:hover { background:#1e293b; color:#fff; }
   .link { background:none; border:none; color:#a5b4fc; font-size:12px; cursor:pointer; text-decoration:underline; padding:6px 0; margin-top:8px; }
   .msg.ok { background:rgba(16,185,129,.1); border:1px solid rgba(16,185,129,.3); color:#6ee7b7; }
   .success-icon { width:54px;height:54px;border-radius:50%;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.3);display:flex;align-items:center;justify-content:center;margin:0 auto 14px;font-size:26px; }
@@ -46,6 +48,7 @@ const portalHTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="card">
+  <a class="home" href="/"><span aria-hidden="true">←</span> Back to home</a>
   <div class="brand"><div class="logo">L</div></div>
   <h1>Lumina NetOS</h1>
   <div class="sub">Production License Activation</div>
