@@ -97,6 +97,8 @@ const portalHTML = `<!DOCTYPE html>
     <div class="sub" id="org-label"></div>
     <p class="hint" id="linked" role="status" style="display:none;color:#fbbf24;margin-bottom:14px"></p>
     <p class="hint" id="access" role="status" style="display:none;color:#fbbf24;font-size:13px;margin-bottom:14px"></p>
+    <button class="btn" id="verify-send" style="display:none;margin-top:0" onclick="sendVerify()">Send the Link Again</button>
+    <p class="hint" id="verify-msg" role="status" style="display:none;font-size:13px;margin-bottom:14px"></p>
     <div id="has-key">
     <label>Your Production License Key</label>
     <div class="keybox">
@@ -122,9 +124,10 @@ const portalHTML = `<!DOCTYPE html>
 </div>
 
 <script>
-  var mode = 'register', canReset = false;
+  var mode = 'register', canReset = false, waiting = false;
   // The token from the email. It stays out of the history of the browser.
   var resetToken = (location.hash.match(/^#reset=([\w-]+)$/) || [])[1];
+  var verifyToken = (location.hash.match(/^#verify=([\w-]+)$/) || [])[1];
   function switchTab(m){
     mode = m;
     var reset = m==='reset';
@@ -161,6 +164,7 @@ const portalHTML = `<!DOCTYPE html>
     btn.disabled = false;
   }
   if(resetToken){ history.replaceState({}, '', '/signup'); switchTab('reset'); }
+  if(verifyToken){ history.replaceState({}, '', '/signup'); switchTab('login'); }
 
   function oauth(p){
     window.location.href = '/auth/' + p;
@@ -188,6 +192,35 @@ const portalHTML = `<!DOCTYPE html>
     }
   })();
 
+  // The link from the email works only for whoever is signed in to that account.
+  async function confirmEmail(){
+    var token = verifyToken; verifyToken = '';
+    try {
+      var res = await fetch('/api/verify', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:token})});
+      var d = await res.json();
+      if(res.ok){ showKey(d); return; }
+      verifyMsg(d.error);
+    } catch(e){ verifyMsg('Cannot reach the licensing server. Open the link again.'); }
+  }
+  function verifyMsg(t){
+    var m = document.getElementById('verify-msg');
+    m.textContent = t; m.style.display = t ? 'block' : 'none';
+  }
+  async function sendVerify(){
+    var btn = document.getElementById('verify-send');
+    btn.disabled = true; verifyMsg('');
+    try {
+      var res = await fetch('/api/verify/send', {method:'POST'});
+      verifyMsg(res.ok ? 'Sent. The link works for 24 hours.' : 'Not sent: ' + ((await res.json()).error || 'something went wrong') + '.');
+    } catch(e){ verifyMsg('Cannot reach the licensing server.'); }
+    btn.disabled = false;
+  }
+  // Confirmed in another tab? Show the key here as well.
+  window.addEventListener('focus', function(){
+    if(!waiting) return;
+    fetch('/api/me').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){ if(d && d.access && d.access.state!=='unverified') showKey(d); }).catch(function(){});
+  });
+
   // Already signed in? (cookie session) → show the key view straight away.
   function showKey(d){
     document.getElementById('license').textContent = d.licenseKey;
@@ -197,11 +230,17 @@ const portalHTML = `<!DOCTYPE html>
     var a = d.access || {}, ended = !d.licenseKey, box = document.getElementById('access');
     document.getElementById('has-key').style.display = document.getElementById('revoke').style.display = ended ? 'none' : '';
     document.getElementById('key-icon').style.display = ended ? 'none' : '';
-    document.getElementById('key-title').textContent = ended ? 'No Active License' : 'Account Ready';
+    waiting = a.state==='unverified';
+    document.getElementById('verify-send').style.display = waiting ? '' : 'none';
+    verifyMsg('');
+    document.getElementById('key-title').textContent = waiting ? 'Confirm Your Email' : ended ? 'No Active License' : 'Account Ready';
     box.style.display = ended || a.state==='trial' ? 'block' : 'none';
-    if(ended) box.textContent = 'Your trial or subscription has ended. Subscribe to Pro to get your license key and the downloads. The data in your app stays as it is.';
+    if(waiting) box.textContent = d.mailFailed ? 'Your account was created, but the email with the link could not be sent. Try again below.'
+      : 'To get your license key and the downloads, open the link in the email to ' + d.email + '. No email after a few minutes? Check the spam folder, or send it again.';
+    else if(a.state==='unknown') box.textContent = 'Your license could not be read right now. Reload this page in a minute.';
+    else if(ended) box.textContent = 'Your trial or subscription has ended. Subscribe to Pro to get your license key and the downloads. The data in your app stays as it is.';
     else if(a.state==='trial') box.textContent = 'Trial: ' + a.daysLeft + (a.daysLeft===1 ? ' day' : ' days') + ' left, until ' + new Date(a.until).toLocaleDateString() + '. Subscribe below to keep using Lumina NetOS after that.';
-    showPlan(d.billing || {});
+    showPlan(waiting ? {} : d.billing || {});
   }
 
   // The subscription. Paying, invoices and cancelling happen on Stripe's own pages.
@@ -242,8 +281,9 @@ const portalHTML = `<!DOCTYPE html>
     t.textContent = 'Stripe has not confirmed the payment yet. Reload this page in a few minutes before you pay again.';
   }
   fetch('/api/me').then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-    if(!d || !d.email || resetToken) return;
+    if(!d || !d.email || resetToken){ if(verifyToken) showErr('Sign in to confirm your email address.', true); return; }
     showKey(d);
+    if(verifyToken){ confirmEmail(); return; }
     if(new URLSearchParams(window.location.search).get('paid')){
       history.replaceState({}, '', '/signup');
       if(!d.billing.paying) awaitPayment();
@@ -290,6 +330,7 @@ const portalHTML = `<!DOCTYPE html>
       if(mode==='reset'){ resetToken = ''; switchTab('login'); }
       document.getElementById('password').value = '';
       showKey(data);
+      if(verifyToken) await confirmEmail();
     } catch(e){ showErr('Cannot reach the licensing server.'); }
     btn.disabled = false;
   }

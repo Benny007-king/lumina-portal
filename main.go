@@ -175,7 +175,14 @@ func registerHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": "account created but sign-in failed; please try logging in"})
 		return
 	}
-	writeJSON(w, 200, accountJSON(u))
+	account := accountJSON(u)
+	if open, err := isUnverified(u.Email); err == nil && open {
+		if err = mailVerification(ip, u.Email); err != nil {
+			log.Printf("the mail to confirm an address was not sent: %v", err)
+			account["mailFailed"] = true
+		}
+	}
+	writeJSON(w, 200, account)
 }
 
 func loginHandler(w http.ResponseWriter, r *http.Request) {
@@ -262,6 +269,7 @@ func main() {
 	// Expire stale sessions on boot, then hourly (plus abandoned OAuth states).
 	sweepSessions()
 	sweepResets()
+	sweepVerifications()
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
@@ -272,6 +280,7 @@ func main() {
 			signups.sweep()
 			resets.sweep()
 			sweepResets()
+			sweepVerifications()
 		}
 	}()
 
@@ -297,6 +306,8 @@ func main() {
 	http.HandleFunc("/api/license/refresh", refreshHandler) // an engine fetches the current key of its account
 	http.HandleFunc("/api/password/forgot", forgotHandler)  // active only when the mail keys are set
 	http.HandleFunc("/api/password/reset", resetHandler)
+	http.HandleFunc("/api/verify", verifyHandler)          // the link that confirms an email address
+	http.HandleFunc("/api/verify/send", verifySendHandler) // send that link again
 
 	// OAuth (Google / GitHub) — active only when client credentials are set.
 	http.HandleFunc("/api/oauth-config", oauthConfigHandler)

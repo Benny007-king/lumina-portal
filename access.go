@@ -26,6 +26,8 @@ import (
      trial  newer accounts, for trialDays from their registration
      paid   a subscription that runs
      ended  the trial or the subscription is over: no key, no downloads
+   Whatever the rule, an account whose address waits to be confirmed is
+   "unverified" and gets neither (verify.go).
    A trial key carries the last day of the trial. A paid key is good for a
    year, so that engines without internet keep working; when the subscription
    ends it goes on the list of revoked keys, and comes off it when the
@@ -45,7 +47,8 @@ type accessState struct {
 	until    time.Time
 }
 
-func (a accessState) ok() bool { return a.State != "ended" }
+// ok names the states that get something, so that an unknown one gets nothing.
+func (a accessState) ok() bool { return a.State == "free" || a.State == "trial" || a.State == "paid" }
 
 func liveBilling() bool {
 	k := os.Getenv("STRIPE_SECRET_KEY")
@@ -84,6 +87,11 @@ func startPaidLicenses() error {
 }
 
 func accessOf(email string) (accessState, error) {
+	if open, err := isUnverified(email); err != nil {
+		return accessState{}, err
+	} else if open {
+		return accessState{State: "unverified"}, nil
+	}
 	since, on, err := paidSince()
 	if err != nil || !on {
 		return accessState{State: "free"}, err
@@ -145,6 +153,8 @@ func refreshLicense(u *User) (accessState, error) {
 	}
 	p := licenseOf(u.LicenseToken)
 	switch a.State {
+	case "unverified":
+		return a, nil // it was never shown its key
 	case "trial":
 		return a, nil // its key ends with the trial
 	case "ended":

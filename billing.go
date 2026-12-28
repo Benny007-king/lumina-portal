@@ -159,6 +159,10 @@ func checkoutHandler(w http.ResponseWriter, r *http.Request) {
 	if u == nil {
 		return
 	}
+	if open, err := isUnverified(u.Email); err != nil || open {
+		writeJSON(w, 403, map[string]string{"error": "confirm your email address first"})
+		return
+	}
 	if b.Paying {
 		writeJSON(w, 409, map[string]string{"error": "this account already has a subscription"})
 		return
@@ -327,6 +331,7 @@ func accountJSON(u *User) map[string]any {
 	a, err := refreshLicense(u)
 	if err != nil {
 		log.Printf("license state failed: %v", err)
+		a = accessState{State: "unknown"} // no key: this may be an account that must not have one
 	}
 	key := u.LicenseToken
 	if !a.ok() {

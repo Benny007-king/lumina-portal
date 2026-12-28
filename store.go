@@ -114,6 +114,11 @@ func schemaStmts() []string {
             email      TEXT NOT NULL,
             created    BIGINT NOT NULL
         )`,
+		`CREATE TABLE IF NOT EXISTS email_checks (
+            token_hash TEXT PRIMARY KEY,
+            email      TEXT NOT NULL,
+            created    BIGINT NOT NULL
+        )`,
 	}
 }
 
@@ -161,6 +166,12 @@ func initStore(sqlitePath string) error {
 	// 1.33.0: whether the email was proved by an identity provider.
 	if _, err = conn.Exec(`SELECT email_verified FROM users WHERE 1=0`); err != nil {
 		if _, err = conn.Exec(`ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("schema (%s): %w", dbDialect, err)
+		}
+	}
+	// 1 = made with a password while the portal could send mail (verify.go).
+	if _, err = conn.Exec(`SELECT needs_verify FROM users WHERE 1=0`); err != nil {
+		if _, err = conn.Exec(`ALTER TABLE users ADD COLUMN needs_verify INTEGER NOT NULL DEFAULT 0`); err != nil {
 			return fmt.Errorf("schema (%s): %w", dbDialect, err)
 		}
 	}
@@ -497,8 +508,12 @@ func createUser(email, password, org string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = pdb.Exec(rb(`INSERT INTO users (email, pass_hash, org_name, license_token, created)
-        VALUES (?, ?, ?, ?, ?)`), email, ph, org, token, now.Format(time.RFC3339)); err != nil {
+	needsVerify := 0
+	if mailOn() {
+		needsVerify = 1
+	}
+	if _, err = pdb.Exec(rb(`INSERT INTO users (email, pass_hash, org_name, license_token, created, needs_verify)
+        VALUES (?, ?, ?, ?, ?, ?)`), email, ph, org, token, now.Format(time.RFC3339), needsVerify); err != nil {
 		return nil, err
 	}
 	return &User{Email: email, OrgName: org, LicenseToken: token}, nil
