@@ -484,6 +484,9 @@ func createUser(email, password, org string) (*User, error) {
 	if exists > 0 {
 		return nil, userError("an account with this email already exists")
 	}
+	if isPublicMail(email) {
+		return nil, errPublicMail
+	}
 
 	ph, err := hashPassword(password)
 	if err != nil {
@@ -550,6 +553,9 @@ func findOrCreateOAuthUser(email, org string) (u *User, tookOver bool, err error
 			return nil, false, err
 		}
 		return &User{Email: email, OrgName: existingOrg, LicenseToken: token}, true, nil
+	}
+	if isPublicMail(email) {
+		return nil, false, errPublicMail
 	}
 
 	if org == "" {

@@ -2,8 +2,10 @@ package main
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -206,6 +208,11 @@ func callbackOAuth(p oauthProvider) http.HandlerFunc {
 		}
 
 		user, tookOver, err := findOrCreateOAuthUser(email, "")
+		var bad userError
+		if errors.As(err, &bad) {
+			http.Redirect(w, r, "/signup?oauth_error="+url.QueryEscape(bad.Error()), http.StatusFound)
+			return
+		}
 		if err != nil {
 			log.Printf("oauth sign-in failed: %v", err)
 			http.Redirect(w, r, "/signup?oauth_error="+url.QueryEscape("sign-in failed; please try again"), http.StatusFound)
@@ -272,7 +279,7 @@ func (p oauthProvider) fetchEmail(token string) (string, error) {
 	case "google":
 		return googleVerifiedEmail(token)
 	case "github":
-		return githubPrimaryEmail(token)
+		return githubEmail(token)
 	}
 	return "", fmt.Errorf("unknown provider")
 }
@@ -309,7 +316,10 @@ func googleVerifiedEmail(token string) (string, error) {
 	return email, nil
 }
 
-func githubPrimaryEmail(token string) (string, error) {
+// githubEmail returns the primary address if it is verified. Many developers have a
+// private address there and the one of their company next to it: when the primary one
+// is private and has no account here, the company address is used.
+func githubEmail(token string) (string, error) {
 	req, _ := http.NewRequest("GET", "https://api.github.com/user/emails", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -326,15 +336,27 @@ func githubPrimaryEmail(token string) (string, error) {
 	if err = json.NewDecoder(resp.Body).Decode(&emails); err != nil {
 		return "", err
 	}
+	first, company := "", ""
 	for _, e := range emails {
-		if e.Primary && e.Verified {
-			return e.Email, nil
+		if !e.Verified {
+			continue
+		}
+		if first == "" || e.Primary {
+			first = e.Email
+		}
+		if company == "" && !isPublicMail(e.Email) {
+			company = e.Email
 		}
 	}
-	for _, e := range emails {
-		if e.Verified {
-			return e.Email, nil
+	if first == "" {
+		return "", fmt.Errorf("no verified email")
+	}
+	if company != "" && isPublicMail(first) {
+		if _, err = userByEmail(first); err == sql.ErrNoRows {
+			return company, nil
+		} else if err != nil {
+			return "", err
 		}
 	}
-	return "", fmt.Errorf("no verified email")
+	return first, nil
 }

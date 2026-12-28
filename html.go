@@ -64,8 +64,9 @@ const portalHTML = `<!DOCTYPE html>
       <input id="org" placeholder="Acme Corp" autocomplete="organization" />
     </div>
     <div id="email-field">
-      <label for="email">Email</label>
-      <input id="email" type="email" placeholder="you@company.com" autocomplete="email" />
+      <label for="email" id="email-label">Company email</label>
+      <input id="email" type="email" placeholder="you@company.com" autocomplete="email" aria-describedby="email-hint" />
+      <p class="hint" id="email-hint" style="margin-top:6px">Public addresses such as Gmail or Outlook are not accepted.</p>
     </div>
     <label for="password" id="password-label">Password</label>
     <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
@@ -135,6 +136,8 @@ const portalHTML = `<!DOCTYPE html>
     document.getElementById('tab-register').classList.toggle('active', m==='register');
     document.getElementById('tab-login').classList.toggle('active', m==='login');
     document.getElementById('org-field').style.display = m==='register' ? 'block' : 'none';
+    document.getElementById('email-label').textContent = m==='register' ? 'Company email' : 'Email';
+    document.getElementById('email-hint').style.display = m==='register' ? '' : 'none';
     document.getElementById('submit').textContent = reset ? 'Set New Password & Sign In' : m==='register' ? 'Create Account & Generate Key' : 'Sign In & Retrieve Key';
     document.getElementById('msg').innerHTML = '';
   }

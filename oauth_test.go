@@ -125,6 +125,7 @@ func TestOAuthSignInEndToEnd(t *testing.T) {
 		t.Setenv(k+"_CLIENT_SECRET", "secret-"+k)
 	}
 	googleUser := `{"email":"ann@corp.example","email_verified":true}`
+	githubMails := `[{"email":"wrong@corp.example","primary":true,"verified":false},{"email":"bob@corp.example","primary":false,"verified":true}]`
 	old := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = old })
 	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
@@ -140,7 +141,7 @@ func TestOAuthSignInEndToEnd(t *testing.T) {
 		case "openidconnect.googleapis.com/v1/userinfo":
 			body = googleUser
 		case "api.github.com/user/emails":
-			body = `[{"email":"wrong@corp.example","primary":true,"verified":false},{"email":"bob@corp.example","primary":false,"verified":true}]`
+			body = githubMails
 		default:
 			t.Errorf("unexpected request to %s", r.URL)
 		}
@@ -174,5 +175,31 @@ func TestOAuthSignInEndToEnd(t *testing.T) {
 	googleUser = `{"email":"boss@corp.example","email_verified":false}`
 	if to, mail := signIn(googleProvider()); !strings.Contains(to, "oauth_error") || mail != "" {
 		t.Errorf("an unverified address was accepted: %s %s", to, mail)
+	}
+
+	// Public addresses get no new account, whoever vouches for them.
+	googleUser = `{"email":"Someone@Gmail.com","email_verified":true}`
+	if to, mail := signIn(googleProvider()); !strings.Contains(to, "company+email") || mail != "" {
+		t.Errorf("a new account for a Gmail address: %s %s", to, mail)
+	}
+	githubMails = `[{"email":"dev@gmail.com","primary":true,"verified":true},{"email":"fake@corp.example","verified":false}]`
+	if to, mail := signIn(githubProvider()); !strings.Contains(to, "company+email") || mail != "" {
+		t.Errorf("a new account for a private GitHub address: %s %s", to, mail)
+	}
+	githubMails = `[{"email":"dev@gmail.com","primary":true,"verified":true},{"email":"dev@corp.example","verified":true}]`
+	if _, mail := signIn(githubProvider()); mail != "dev@corp.example" {
+		t.Errorf("the company address at GitHub was not used: %q", mail)
+	}
+	// Accounts from before the rule go on as they were.
+	for _, m := range []string{"someone@gmail.com", "dev@gmail.com"} {
+		if _, err := pdb.Exec(`INSERT INTO users (email, pass_hash, org_name, license_token, created, email_verified) VALUES (?, 'x', 'Old', 'k', '2026-09-29T00:00:00Z', 1)`, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if to, mail := signIn(googleProvider()); to != "/signup" || mail != "someone@gmail.com" {
+		t.Errorf("an old Gmail account at Google: %s %s", to, mail)
+	}
+	if to, mail := signIn(githubProvider()); to != "/signup" || mail != "dev@gmail.com" {
+		t.Errorf("an old Gmail account at GitHub: %s %s", to, mail)
 	}
 }
